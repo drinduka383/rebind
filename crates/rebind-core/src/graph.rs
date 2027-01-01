@@ -406,13 +406,17 @@ pub fn compute_metrics(
     broken_internal_links: usize,
     last_body_spine: Option<SpineIdx>,
 ) -> BookMetrics {
-    let spine_files = profiles.len();
-    let total_chars: usize = profiles.iter().map(|p| p.char_count).sum();
-    let estimated_ade_pages: usize = profiles.iter().map(|p| p.ade_pages).sum();
-    let estimated_screen_pages: usize = profiles.iter().map(|p| p.screen_pages).sum();
+    let linear_profiles: Vec<&SpineProfile> = profiles
+        .iter()
+        .filter(|p| p.linearity == SpineLinearity::Linear)
+        .collect();
+    let spine_files = linear_profiles.len();
+    let total_chars: usize = linear_profiles.iter().map(|p| p.char_count).sum();
+    let estimated_ade_pages: usize = linear_profiles.iter().map(|p| p.ade_pages).sum();
+    let estimated_screen_pages: usize = linear_profiles.iter().map(|p| p.screen_pages).sum();
 
     let body_end_ade_page = match last_body_spine {
-        Some(end_idx) => profiles
+        Some(end_idx) => linear_profiles
             .iter()
             .filter(|p| p.spine_idx <= end_idx)
             .map(|p| p.ade_pages)

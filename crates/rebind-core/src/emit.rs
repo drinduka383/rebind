@@ -72,6 +72,9 @@ pub fn refine_metrics_with_zip_sizes(verified: &VerifiedData, zip_bytes: &[u8]) 
     let mut total_ade = 0usize;
     let mut body_end_ade = 0usize;
     for (idx, item) in verified.transformed.package.spine.iter().enumerate() {
+        if !item.linear {
+            continue;
+        }
         let comp = comp_by_path.get(item.path.as_str()).copied().unwrap_or(0);
         let raw = verified
             .transformed

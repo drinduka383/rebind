@@ -215,7 +215,7 @@ function RebindPlugin:executeEffect(eff)
         end
 
         local policy = {
-            footnote_mode = "popup_end_of_chapter",
+            footnote_mode = "popup_single_appendix",
             tap_target_style = "bracketed",
             upgrade_to_epub3 = true,
             fix_hygiene = true,

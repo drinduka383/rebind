@@ -215,11 +215,13 @@ pub fn diagnose_book(parsed: &ParsedData, graph: &BookGraph) -> DiagnosisReport 
     let footnote_relations =
         collect_footnote_relations(graph, &exploded_set, &consolidated_set, &index_paths);
 
-    // 6. Classify trailing backmatter sitting after `last_body_spine`.
+    // 6. Classify trailing linear backmatter sitting after `last_body_spine`.
     let mut backmatter_candidates = Vec::new();
     if let Some(last_body) = last_body_spine {
         for profile in &graph.spine_profiles {
-            if profile.spine_idx <= last_body {
+            if profile.spine_idx <= last_body
+                || profile.linearity != crate::graph::SpineLinearity::Linear
+            {
                 continue;
             }
             if exploded_set.contains(&profile.path) {
@@ -503,7 +505,8 @@ fn detect_exploded_footnote_files(
     let mut candidates: BTreeSet<ArchivePath> = BTreeSet::new();
 
     for profile in &graph.spine_profiles {
-        if profile.document_kind == DocumentKindHint::TableOfContents
+        if profile.linearity != crate::graph::SpineLinearity::Linear
+            || profile.document_kind == DocumentKindHint::TableOfContents
             || index_paths.contains(&profile.path)
         {
             continue;
@@ -546,7 +549,8 @@ fn detect_exploded_footnote_files(
         .filter(|p| candidates.contains(&p.path) && p.footnote_markup != FootnoteMarkupHint::None)
         .count();
 
-    if candidates.len() < 3 && strong_count == 0 {
+    // Exploded means multiple separate files (>= 2 with footnote cues, or >= 3 generic tiny files).
+    if candidates.len() < 2 || (candidates.len() < 3 && strong_count == 0) {
         candidates.clear();
     } else if !candidates.is_empty() {
         // Also absorb orphaned tiny footnote-marked files sitting inside or directly adjacent to
@@ -639,7 +643,8 @@ fn find_last_body_spine(
 ) -> Option<SpineIdx> {
     // Walk backwards from the end of the spine to find the last real content chapter.
     for profile in graph.spine_profiles.iter().rev() {
-        if exploded_set.contains(&profile.path)
+        if profile.linearity != crate::graph::SpineLinearity::Linear
+            || exploded_set.contains(&profile.path)
             || index_paths.contains(&profile.path)
             || consolidated_set.contains(&profile.path)
             || profile.document_kind == DocumentKindHint::TableOfContents

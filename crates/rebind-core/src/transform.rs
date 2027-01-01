@@ -243,7 +243,9 @@ pub fn apply_plan(
             package.spine.push(SpineItem {
                 idref: id,
                 path: app_path.clone(),
-                linear: true,
+                // Non-linear auxiliary reference file: triggers pop-ups in Kobo KePub / KOReader /
+                // Apple Books / Kindle while staying out of sequential page turning!
+                linear: false,
             });
             docs.insert(app_path, notes_doc);
         }
@@ -1106,7 +1108,6 @@ fn build_rebind_css(tap_style: TapTargetStyle, fix_hygiene: bool) -> String {
            font-size: 0.88em;\n\
          }\n\
          aside.rebind-footnote {\n\
-           display: block;\n\
            margin: 0.45em 0;\n\
          }\n\
          a.rebind-noteback {\n\

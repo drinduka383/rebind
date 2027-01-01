@@ -80,7 +80,7 @@ impl FixPolicy {
         let footnote_mode = if !report.exploded_footnote_files.is_empty()
             || !report.footnote_relations.is_empty()
         {
-            FootnoteMode::PopupEndOfChapter
+            FootnoteMode::PopupSingleAppendix
         } else {
             FootnoteMode::KeepAsIs
         };
@@ -98,7 +98,7 @@ impl FixPolicy {
     /// Conservative preset: repairs footnotes & hygiene only, never removes backmatter.
     pub fn conservative(target_format: TargetFormat) -> Self {
         Self {
-            footnote_mode: FootnoteMode::PopupEndOfChapter,
+            footnote_mode: FootnoteMode::PopupSingleAppendix,
             tap_target_style: TapTargetStyle::Bracketed,
             backmatter_actions: BTreeMap::new(),
             upgrade_to_epub3: true,
@@ -183,7 +183,7 @@ pub fn build_fix_plan(
         }
         FootnoteMode::PopupSingleAppendix if !report.footnote_relations.is_empty() => {
             steps_preview.push(format!(
-                "Consolidate {} footnote(s) into one EPUB 3 notes appendix (removing {} exploded file(s))",
+                "Move {} footnote(s) into a single non-linear (linear=\"no\") EPUB 3 pop-up notes file (removing {} exploded file(s), 0 footnote pages between chapters)",
                 report.footnote_relations.len(),
                 report.exploded_footnote_files.len()
             ));

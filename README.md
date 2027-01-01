@@ -25,7 +25,7 @@ If you normally plug your e-reader in with a USB cable (or just prefer clicking 
 2. Open **http://127.0.0.1:8080** in your browser.
 3. **Drag and drop** an `.epub` file onto the page.
 4. **Look over what Rebind found.** You'll see the real page breakdown, where the last chapter actually ends, and simple dropdowns for what to do:
-   - **Footnotes:** Move them into pop-up footnotes inside each chapter *(recommended)*, combine them into one clean Notes page, remove them (plain verse/line numbers are never touched), or leave them alone.
+   - **Footnotes:** Put them into a single hidden pop-up notes file (`linear="no"`, *recommended*, zero footnote pages cluttering chapters), put them at the bottom of each chapter, remove them (plain verse/line numbers are never touched), or leave them alone.
    - **Footnote links:** Add `[a]` brackets or underlines to clickable footnote markers so they're easy to tap on an e-ink screen.
    - **Backmatter & Index:** For each extra section sitting after the final chapter (paperback Index, Bibliography, "Also By" ads, previews), pick **Remove**, **Move to Front** (keeps the content while letting the final chapter be the true last page so your reader marks the book *Finished*), or **Keep**.
    - **Output format:**

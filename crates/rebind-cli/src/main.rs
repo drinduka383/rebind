@@ -43,7 +43,7 @@ enum Command {
         #[arg(long, value_enum, default_value_t = CliTarget::Epub3)]
         target: CliTarget,
         /// Footnote handling mode.
-        #[arg(long, value_enum, default_value_t = CliFootnoteMode::PopupChapter)]
+        #[arg(long, value_enum, default_value_t = CliFootnoteMode::PopupAppendix)]
         footnotes: CliFootnoteMode,
         /// Tap-target polish for verified footnote triggers (leaves verse numbers untouched).
         #[arg(long, value_enum, default_value_t = CliTapStyle::Bracketed)]

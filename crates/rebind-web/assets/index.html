@@ -342,8 +342,8 @@ function render(s) {
         <div class="control-grid">
           <label class="field">Footnotes
             <select id="fn-mode">
-              <option value="popup_end_of_chapter" ${p.footnote_mode === 'popup_end_of_chapter' ? 'selected' : ''}>EPUB 3 Pop-up per Chapter (Recommended)</option>
-              <option value="popup_single_appendix" ${p.footnote_mode === 'popup_single_appendix' ? 'selected' : ''}>Single EPUB 3 Notes Appendix</option>
+              <option value="popup_single_appendix" ${p.footnote_mode === 'popup_single_appendix' ? 'selected' : ''}>Hidden Pop-up Notes File (Recommended — 0 pages between chapters)</option>
+              <option value="popup_end_of_chapter" ${p.footnote_mode === 'popup_end_of_chapter' ? 'selected' : ''}>Pop-up Notes at End of Each Chapter</option>
               <option value="strip_footnotes" ${p.footnote_mode === 'strip_footnotes' ? 'selected' : ''}>Strip Footnotes (Keep Verse Numbers)</option>
               <option value="keep_as_is" ${p.footnote_mode === 'keep_as_is' ? 'selected' : ''}>Keep As-Is</option>
             </select>
