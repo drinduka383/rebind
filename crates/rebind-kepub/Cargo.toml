@@ -1,0 +1,11 @@
+[package]
+name = "rebind-kepub"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rebind-core.workspace = true

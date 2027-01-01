@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            zigbuild: true
+            bin: rebind
+            artifact: rebind-linux-x86_64
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            zigbuild: true
+            bin: rebind
+            artifact: rebind-linux-aarch64-rpi
+          - os: ubuntu-latest
+            target: armv7-unknown-linux-musleabihf
+            zigbuild: true
+            bin: rebind
+            artifact: rebind-linux-armv7-ereader
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            zigbuild: false
+            bin: rebind.exe
+            artifact: rebind-windows-x86_64.exe
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            zigbuild: false
+            bin: rebind
+            artifact: rebind-macos-aarch64
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Install zig & cargo-zigbuild
+        if: matrix.zigbuild
+        run: |
+          pipx install ziglang
+          cargo install --locked cargo-zigbuild
+      - name: Build release binary
+        shell: bash
+        run: |
+          if [ "${{ matrix.zigbuild }}" = "true" ]; then
+            cargo zigbuild --release -p rebind-cli --target ${{ matrix.target }}
+          else
+            cargo build --release -p rebind-cli --target ${{ matrix.target }}
+          fi
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/${{ matrix.artifact }}"
+      - name: Package KOReader plugin zip (ARMv7)
+        if: matrix.target == 'armv7-unknown-linux-musleabihf'
+        shell: bash
+        run: |
+          mkdir -p dist/stage/rebind.koplugin/bin
+          cp koreader/rebind.koplugin/_meta.lua koreader/rebind.koplugin/fsm.lua koreader/rebind.koplugin/main.lua dist/stage/rebind.koplugin/
+          cp "dist/${{ matrix.artifact }}" dist/stage/rebind.koplugin/bin/rebind
+          chmod +x dist/stage/rebind.koplugin/bin/rebind
+          (cd dist/stage && zip -r ../rebind.koplugin-armv7.zip rebind.koplugin)
+          rm -rf dist/stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

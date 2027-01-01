@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Rebind — Universal EPUB Structural Repair</title>
+<style>
+  :root {
+    --bg: #f6f6f4;
+    --card: #ffffff;
+    --fg: #18181b;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --primary: #2563eb;
+    --primary-fg: #ffffff;
+    --danger: #dc2626;
+    --warn: #d97706;
+    --ok: #16a34a;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115;
+      --card: #181b22;
+      --fg: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #2a303c;
+      --primary: #3b82f6;
+      --primary-fg: #ffffff;
+      --danger: #f87171;
+      --warn: #fbbf24;
+      --ok: #4ade80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 28px 18px 60px; }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+  header h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  .pill {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .pill:hover { border-color: var(--primary); color: var(--fg); }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+  .dropzone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 46px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+  .dropzone.drag { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
+  .dropzone h2 { margin: 0 0 6px; font-size: 18px; }
+  .dropzone p { margin: 0 0 16px; color: var(--muted); }
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--fg);
+    padding: 9px 16px;
+    border-radius: 8px;
+    font: 600 13px/1.2 inherit;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
+  .btn.ok { background: var(--ok); border-color: var(--ok); color: #052e16; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin: 12px 0; }
+  .stat { border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .stat .k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .stat .v { font-size: 20px; font-weight: 700; margin-top: 2px; }
+  .finding { border-left: 3px solid var(--border); padding: 10px 14px; margin: 10px 0; background: color-mix(in srgb, var(--fg) 3%, transparent); border-radius: 0 8px 8px 0; }
+  .finding.critical { border-left-color: var(--danger); }
+  .finding.warning { border-left-color: var(--warn); }
+  .finding.info { border-left-color: var(--primary); }
+  .finding h3 { margin: 0 0 4px; font-size: 14px; }
+  .finding p { margin: 0; color: var(--muted); font-size: 13px; }
+  .control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 14px 0; }
+  label.field { display: flex; flex-direction: column; gap: 5px; font-weight: 600; font-size: 12px; color: var(--muted); }
+  select {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font: inherit;
+  }
+  .bm-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .bm-row:first-child { border-top: none; }
+  .steps { margin: 8px 0 0; padding-left: 20px; color: var(--muted); }
+  .steps li { margin: 4px 0; }
+  .error-box { border: 1px solid var(--danger); color: var(--danger); padding: 14px; border-radius: 8px; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Rebind</h1>
+      <p>Universal EPUB structural repair &mdash; pop-up footnotes, page-count sanity &amp; clean 100% completion</p>
+    </div>
+    <a class="pill" href="/kobo">Kobo Wireless Shelf (/kobo)</a>
+  </header>
+  <main id="app"></main>
+</div>
+
+<script>
+// Explicit Client Finite State Machine — mirrors backend SessionState 1:1.
+// Zero implicit boolean state flags (`isLoading`, `hasError`, etc.).
+let uiState = { state: 'idle', defaultTarget: 'epub3' };
+
+function transition(state, event) {
+  switch (event.type) {
+    case 'SET_DEFAULT_TARGET':
+      if (state.state === 'idle') return { state: 'idle', defaultTarget: event.target };
+      return state;
+    case 'UPLOAD_STARTED':
+      return { state: 'analyzing', uploadName: event.fileName };
+    case 'SNAPSHOT_RECEIVED':
+      return event.snapshot;
+    case 'CONFIRM_FIX_STARTED':
+      if (state.state === 'reviewing_plan') {
+        return { state: 'processing', session_id: state.session_id, upload_name: state.upload_name, policy: state.policy };
+      }
+      return state;
+    case 'CLIENT_ERROR':
+      return { state: 'failed', upload_name: state.upload_name || null, error: event.error };
+    case 'RESET':
+      return { state: 'idle', defaultTarget: 'epub3' };
+    default:
+      return state;
+  }
+}
+
+function dispatch(event) {
+  uiState = transition(uiState, event);
+  render(uiState);
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+async function uploadFile(file) {
+  const target = uiState.defaultTarget || 'epub3';
+  dispatch({ type: 'UPLOAD_STARTED', fileName: file.name });
+  const form = new FormData();
+  form.append('file', file);
+  form.append('target', target);
+  try {
+    const res = await fetch('/api/sessions', { method: 'POST', body: form });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Upload failed');
+    dispatch({ type: 'SNAPSHOT_RECEIVED', snapshot: data });
+  } catch (err) {
+    dispatch({ type: 'CLIENT_ERROR', error: err.message });
+  }
+}
+
+async function updatePolicy(sessionId, policy) {
+  try {
+    const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/policy`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(policy),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Policy update failed');
+    dispatch({ type: 'SNAPSHOT_RECEIVED', snapshot: data });
+  } catch (err) {
+    dispatch({ type: 'CLIENT_ERROR', error: err.message });
+  }
+}
+
+async function confirmFix(sessionId) {
+  dispatch({ type: 'CONFIRM_FIX_STARTED' });
+  try {
+    const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/fix`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Fix failed');
+    dispatch({ type: 'SNAPSHOT_RECEIVED', snapshot: data });
+  } catch (err) {
+    dispatch({ type: 'CLIENT_ERROR', error: err.message });
+  }
+}
+
+async function editPlan(sessionId) {
+  try {
+    const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/edit`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Edit transition failed');
+    dispatch({ type: 'SNAPSHOT_RECEIVED', snapshot: data });
+  } catch (err) {
+    dispatch({ type: 'CLIENT_ERROR', error: err.message });
+  }
+}
+
+function render(s) {
+  const app = document.getElementById('app');
+
+  if (s.state === 'idle') {
+    app.innerHTML = `
+      <div class="card">
+        <div class="dropzone" id="dz">
+          <h2>Drop an EPUB here to diagnose it</h2>
+          <p>Original file is never modified. Works for Kobo, Kindle, KOReader, Apple Books &amp; PocketBook.</p>
+          <div class="row" style="justify-content:center; margin-bottom:14px;">
+            <label class="field" style="flex-direction:row; align-items:center;">
+              <span>Default Output:</span>
+              <select id="default-target">
+                <option value="epub3" ${s.defaultTarget === 'epub3' ? 'selected' : ''}>Universal EPUB 3 (.epub)</option>
+                <option value="kepub" ${s.defaultTarget === 'kepub' ? 'selected' : ''}>Kobo KePub (.kepub.epub)</option>
+              </select>
+            </label>
+          </div>
+          <input type="file" id="file-in" accept=".epub" style="display:none" />
+          <button class="btn primary" id="pick-btn" type="button">Choose EPUB File</button>
+        </div>
+      </div>`;
+    const dz = document.getElementById('dz');
+    const fi = document.getElementById('file-in');
+    document.getElementById('default-target').addEventListener('change', e =>
+      dispatch({ type: 'SET_DEFAULT_TARGET', target: e.target.value })
+    );
+    document.getElementById('pick-btn').addEventListener('click', () => fi.click());
+    fi.addEventListener('change', e => { if (e.target.files[0]) uploadFile(e.target.files[0]); });
+    dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+    dz.addEventListener('drop', e => {
+      e.preventDefault();
+      dz.classList.remove('drag');
+      if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]);
+    });
+    return;
+  }
+
+  if (s.state === 'analyzing') {
+    app.innerHTML = `<div class="card"><h2>Analyzing ${esc(s.upload_name || s.uploadName)}...</h2><p class="muted">Parsing container, indexing internal link graph &amp; checking footnote/backmatter structure.</p></div>`;
+    return;
+  }
+
+  if (s.state === 'processing') {
+    app.innerHTML = `<div class="card"><h2>Rebinding ${esc(s.upload_name)}...</h2><p class="muted">Applying deterministic transforms, verifying zero broken links, and packaging output.</p></div>`;
+    return;
+  }
+
+  if (s.state === 'failed') {
+    app.innerHTML = `
+      <div class="card">
+        <div class="error-box"><strong>Error:</strong> ${esc(s.error)}</div>
+        <div style="margin-top:14px;"><button class="btn" id="reset-btn">Start Over</button></div>
+      </div>`;
+    document.getElementById('reset-btn').addEventListener('click', () => dispatch({ type: 'RESET' }));
+    return;
+  }
+
+  if (s.state === 'reviewing_plan') {
+    const r = s.report;
+    const p = s.policy;
+    const findingsHtml = r.findings.length
+      ? r.findings.map(f => `<div class="finding ${esc(f.severity)}"><h3>${esc(f.title)}</h3><p>${esc(f.summary)}</p></div>`).join('')
+      : '<p class="muted">No structural issues detected! You can still upgrade to EPUB 3 or export as Kobo KePub.</p>';
+
+    const bmHtml = r.backmatter_candidates.length
+      ? r.backmatter_candidates.map(b => {
+          const cur = (p.backmatter_actions && p.backmatter_actions[String(b.spine_idx)]) || 'keep';
+          return `<div class="bm-row">
+            <div>
+              <strong>${esc(b.title)}</strong> <span class="muted">(${esc(b.role)}, ${esc(b.confidence)} confidence &middot; +${b.ade_pages} pages, ${b.link_count} links)</span>
+            </div>
+            <select data-bm="${b.spine_idx}">
+              <option value="remove" ${cur === 'remove' ? 'selected' : ''}>Remove</option>
+              <option value="move_to_front" ${cur === 'move_to_front' ? 'selected' : ''}>Move to Front</option>
+              <option value="keep" ${cur === 'keep' ? 'selected' : ''}>Keep</option>
+            </select>
+          </div>`;
+        }).join('')
+      : '<p class="muted">No trailing backmatter detected after the final content chapter.</p>';
+
+    const stepsHtml = s.plan.steps_preview.map(st => `<li>${esc(st)}</li>`).join('');
+
+    app.innerHTML = `
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <div>
+            <h2 style="margin:0;">${esc(r.metadata.title)}</h2>
+            <p class="muted" style="margin:2px 0 0;">${esc((r.metadata.authors || []).join(', '))} &middot; OPF v${esc(r.metadata.opf_version)}</p>
+          </div>
+          <button class="btn" id="reset-btn">Choose Another Book</button>
+        </div>
+        <div class="grid">
+          <div class="stat"><div class="k">Spine Files</div><div class="v">${r.metrics.spine_files}</div></div>
+          <div class="stat"><div class="k">Est. ADE Pages</div><div class="v">${r.metrics.estimated_ade_pages}</div></div>
+          <div class="stat"><div class="k">Body Ends At</div><div class="v">${r.metrics.body_end_percent}%</div></div>
+          <div class="stat"><div class="k">Exploded Notes</div><div class="v">${r.exploded_footnote_files.length}</div></div>
+        </div>
+        ${findingsHtml}
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Repair Plan</h3>
+        <div class="control-grid">
+          <label class="field">Footnotes
+            <select id="fn-mode">
+              <option value="popup_end_of_chapter" ${p.footnote_mode === 'popup_end_of_chapter' ? 'selected' : ''}>EPUB 3 Pop-up per Chapter (Recommended)</option>
+              <option value="popup_single_appendix" ${p.footnote_mode === 'popup_single_appendix' ? 'selected' : ''}>Single EPUB 3 Notes Appendix</option>
+              <option value="strip_footnotes" ${p.footnote_mode === 'strip_footnotes' ? 'selected' : ''}>Strip Footnotes (Keep Verse Numbers)</option>
+              <option value="keep_as_is" ${p.footnote_mode === 'keep_as_is' ? 'selected' : ''}>Keep As-Is</option>
+            </select>
+          </label>
+          <label class="field">Footnote Tap Targets
+            <select id="tap-style">
+              <option value="bracketed" ${p.tap_target_style === 'bracketed' ? 'selected' : ''}>Bracketed [a] (Easy to Tap)</option>
+              <option value="underlined" ${p.tap_target_style === 'underlined' ? 'selected' : ''}>Underlined</option>
+              <option value="unchanged" ${p.tap_target_style === 'unchanged' ? 'selected' : ''}>Unchanged</option>
+            </select>
+          </label>
+          <label class="field">Output Format
+            <select id="target-fmt">
+              <option value="epub3" ${p.target_format === 'epub3' ? 'selected' : ''}>Universal EPUB 3 (.epub)</option>
+              <option value="kepub" ${p.target_format === 'kepub' ? 'selected' : ''}>Kobo KePub (.kepub.epub)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="row" style="margin:10px 0;">
+          <label><input type="checkbox" id="up-epub3" ${p.upgrade_to_epub3 ? 'checked' : ''} /> Upgrade to EPUB 3 + nav.xhtml</label>
+          <label><input type="checkbox" id="fix-hyg" ${p.fix_hygiene ? 'checked' : ''} /> Clean broken links, Calibre spacers &amp; fixed-px CSS</label>
+        </div>
+
+        <h4 style="margin:16px 0 6px;">Trailing Backmatter (Final Chapter: ${esc(r.last_body_title || 'End')})</h4>
+        <div>${bmHtml}</div>
+
+        <h4 style="margin:16px 0 4px;">Validated Execution Steps</h4>
+        <ul class="steps">${stepsHtml || '<li>No changes selected.</li>'}</ul>
+
+        <div class="row" style="margin-top:18px;">
+          <button class="btn primary" id="confirm-btn" type="button">Rebind &amp; Verify Book</button>
+        </div>
+      </div>`;
+
+    const collectPolicy = () => {
+      const bm = {};
+      document.querySelectorAll('select[data-bm]').forEach(sel => { bm[sel.dataset.bm] = sel.value; });
+      return {
+        footnote_mode: document.getElementById('fn-mode').value,
+        tap_target_style: document.getElementById('tap-style').value,
+        backmatter_actions: bm,
+        upgrade_to_epub3: document.getElementById('up-epub3').checked,
+        fix_hygiene: document.getElementById('fix-hyg').checked,
+        target_format: document.getElementById('target-fmt').value,
+      };
+    };
+
+    ['fn-mode', 'tap-style', 'target-fmt', 'up-epub3', 'fix-hyg'].forEach(id =>
+      document.getElementById(id).addEventListener('change', () => updatePolicy(s.session_id, collectPolicy()))
+    );
+    document.querySelectorAll('select[data-bm]').forEach(sel =>
+      sel.addEventListener('change', () => updatePolicy(s.session_id, collectPolicy()))
+    );
+    document.getElementById('confirm-btn').addEventListener('click', () => confirmFix(s.session_id));
+    document.getElementById('reset-btn').addEventListener('click', () => dispatch({ type: 'RESET' }));
+    return;
+  }
+
+  if (s.state === 'ready_to_export') {
+    const b = s.before_metrics;
+    const a = s.after_metrics;
+    app.innerHTML = `
+      <div class="card">
+        <h2 style="margin-top:0;">Ready: ${esc(s.output_filename)}</h2>
+        <p class="muted">Verified ${s.verification.xml_documents_verified} XML documents &amp; ${s.verification.internal_links_verified} internal links with <strong>${s.verification.broken_links_remaining} broken links</strong>.</p>
+        <div class="grid">
+          <div class="stat"><div class="k">Spine Files</div><div class="v">${b.spine_files} &rarr; ${a.spine_files}</div></div>
+          <div class="stat"><div class="k">Est. ADE Pages</div><div class="v">${b.estimated_ade_pages} &rarr; ${a.estimated_ade_pages}</div></div>
+          <div class="stat"><div class="k">Final Chapter End</div><div class="v">${b.body_end_percent}% &rarr; ${a.body_end_percent}%</div></div>
+          <div class="stat"><div class="k">Footnotes Fixed</div><div class="v">${s.summary.footnotes_upgraded}</div></div>
+        </div>
+        <div class="row" style="margin-top:16px;">
+          <a class="btn ok" href="/api/sessions/${encodeURIComponent(s.session_id)}/download">Download ${esc(s.output_filename)}</a>
+          <button class="btn" id="edit-btn" type="button">Adjust Plan</button>
+          <button class="btn" id="reset-btn" type="button">Rebind Another Book</button>
+        </div>
+        <p class="muted" style="margin-top:12px;">On Kobo over Wi-Fi? Open <code>/kobo</code> in your Kobo's browser to download this file wirelessly.</p>
+      </div>`;
+    document.getElementById('edit-btn').addEventListener('click', () => editPlan(s.session_id));
+    document.getElementById('reset-btn').addEventListener('click', () => dispatch({ type: 'RESET' }));
+  }
+}
+
+render(uiState);
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+/target
+/output
+/dist
+**/*.rs.bk
+*.epub
+*.kepub.epub
+*.orig.epub
+.DS_Store
+Thumbs.db
