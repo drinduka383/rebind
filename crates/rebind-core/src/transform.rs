@@ -4,7 +4,7 @@ use crate::epub::{
 };
 use crate::error::TransformError;
 use crate::graph::BookGraph;
-use crate::plan::{FixPlan, FootnoteMode, TapTargetStyle};
+use crate::plan::{FixPlan, FootnoteMode, KepubFontScale, TapTargetStyle};
 use crate::types::{ArchivePath, BookMetrics, FragmentId, ResourceId, parse_internal_href};
 use crate::xml::{XmlDoc, XmlElement, XmlNode};
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,7 @@ pub struct TransformedData {
     pub summary: TransformSummary,
     pub before_metrics: BookMetrics,
     pub original_last_body_path: Option<ArchivePath>,
+    pub kepub_font_scale: KepubFontScale,
 }
 
 #[derive(Debug, Clone)]
@@ -520,6 +521,7 @@ pub fn apply_plan(
         summary,
         before_metrics,
         original_last_body_path,
+        kepub_font_scale: plan.kepub_font_scale,
     })
 }
 

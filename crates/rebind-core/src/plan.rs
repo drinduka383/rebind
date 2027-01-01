@@ -43,6 +43,48 @@ pub enum BackmatterAction {
     MoveToFront,
 }
 
+/// Base font-size multiplier injected into Kobo `KePub` (`#book-inner`) CSS.
+///
+/// Kobo's `WebKit` `KePub` engine renders text at 96 DPI while Kobo's Adobe RMSDK
+/// engine (plain `.epub`) renders at 144 DPI (`144 / 96 = 1.5x`). Readers whose Kobo
+/// library mixes regular `.epub`s / PDFs with `.kepub.epub`s can pick `MatchEpub`
+/// (`1.5em`) so `KePub`s match their existing font-slider setting without readjustment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KepubFontScale {
+    /// Keep Kobo's native `KePub` baseline (`1.0x`, matching Kobo Store `KePub`s).
+    #[default]
+    Native,
+    /// Scale `#book-inner` by `1.5em` to match Kobo's plain `.epub` (Adobe RMSDK) size.
+    MatchEpub,
+    /// Custom percentage scale (clamped to `50..=250`, e.g. `135` -> `1.35em`).
+    CustomPercent(u16),
+}
+
+impl KepubFontScale {
+    /// CSS `font-size` value to inject on `body > div#book-columns > div#book-inner`,
+    /// or `None` when no scaling override is needed (`100%` / `Native`).
+    pub fn css_font_size_em(self) -> Option<String> {
+        let pct = match self {
+            Self::Native => 100,
+            Self::MatchEpub => 150,
+            Self::CustomPercent(raw) => raw.clamp(50, 250),
+        };
+        if pct == 100 {
+            return None;
+        }
+        let whole = pct / 100;
+        let frac = pct % 100;
+        if frac == 0 {
+            Some(format!("{whole}em"))
+        } else if frac.is_multiple_of(10) {
+            Some(format!("{whole}.{}em", frac / 10))
+        } else {
+            Some(format!("{whole}.{frac:02}em"))
+        }
+    }
+}
+
 /// User-selected repair policy (input to `Book<Diagnosed>::plan`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FixPolicy {
@@ -57,6 +99,9 @@ pub struct FixPolicy {
     pub fix_hygiene: bool,
     /// Target output format (universal EPUB 3 or Kobo `.kepub.epub`).
     pub target_format: TargetFormat,
+    /// Optional Kobo `KePub` font-scale adjustment (ignored for plain EPUB 3 output).
+    #[serde(default)]
+    pub kepub_font_scale: KepubFontScale,
 }
 
 impl FixPolicy {
@@ -92,6 +137,7 @@ impl FixPolicy {
             upgrade_to_epub3: true,
             fix_hygiene: true,
             target_format,
+            kepub_font_scale: KepubFontScale::Native,
         }
     }
 
@@ -104,6 +150,7 @@ impl FixPolicy {
             upgrade_to_epub3: true,
             fix_hygiene: true,
             target_format,
+            kepub_font_scale: KepubFontScale::Native,
         }
     }
 }
@@ -118,6 +165,8 @@ pub struct FixPlan {
     pub upgrade_to_epub3: bool,
     pub fix_hygiene: bool,
     pub target_format: TargetFormat,
+    #[serde(default)]
+    pub kepub_font_scale: KepubFontScale,
     /// Explicit human-readable list of planned actions for CLI/Web/KOReader preview.
     pub steps_preview: Vec<String>,
 }
@@ -219,8 +268,14 @@ pub fn build_fix_plan(
         );
     }
     if policy.target_format == TargetFormat::Kepub {
-        steps_preview
-            .push("Emit Kobo .kepub.epub with DOM-safe koboSpan sentence markup".to_owned());
+        if let Some(em) = policy.kepub_font_scale.css_font_size_em() {
+            steps_preview.push(format!(
+                "Emit Kobo .kepub.epub with DOM-safe koboSpan markup + {em} base font scale"
+            ));
+        } else {
+            steps_preview
+                .push("Emit Kobo .kepub.epub with DOM-safe koboSpan sentence markup".to_owned());
+        }
     }
 
     Ok(FixPlan {
@@ -231,6 +286,47 @@ pub fn build_fix_plan(
         upgrade_to_epub3: policy.upgrade_to_epub3,
         fix_hygiene: policy.fix_hygiene,
         target_format: policy.target_format,
+        kepub_font_scale: policy.kepub_font_scale,
         steps_preview,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kepub_font_scale_formats_clean_em_strings() {
+        assert_eq!(KepubFontScale::Native.css_font_size_em(), None);
+        assert_eq!(
+            KepubFontScale::MatchEpub.css_font_size_em().as_deref(),
+            Some("1.5em")
+        );
+        assert_eq!(KepubFontScale::CustomPercent(100).css_font_size_em(), None);
+        assert_eq!(
+            KepubFontScale::CustomPercent(135)
+                .css_font_size_em()
+                .as_deref(),
+            Some("1.35em")
+        );
+        assert_eq!(
+            KepubFontScale::CustomPercent(200)
+                .css_font_size_em()
+                .as_deref(),
+            Some("2em")
+        );
+        // Out-of-range values clamp safely.
+        assert_eq!(
+            KepubFontScale::CustomPercent(10)
+                .css_font_size_em()
+                .as_deref(),
+            Some("0.5em")
+        );
+        assert_eq!(
+            KepubFontScale::CustomPercent(999)
+                .css_font_size_em()
+                .as_deref(),
+            Some("2.5em")
+        );
+    }
 }

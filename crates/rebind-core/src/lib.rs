@@ -27,7 +27,9 @@ pub use error::{
 pub use pipeline::{
     Book, BookStage, Diagnosed, Indexed, Parsed, Planned, RawArchive, Transformed, Verified,
 };
-pub use plan::{BackmatterAction, FixPlan, FixPolicy, FootnoteMode, TapTargetStyle};
+pub use plan::{
+    BackmatterAction, FixPlan, FixPolicy, FootnoteMode, KepubFontScale, TapTargetStyle,
+};
 pub use transform::TransformSummary;
 pub use types::{
     ArchivePath, BookMetrics, FindingId, FragmentId, ResourceId, SpineIdx, TargetFormat,

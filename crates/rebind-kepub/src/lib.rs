@@ -7,7 +7,8 @@ use rebind_core::emit::refine_metrics_with_zip_sizes;
 use rebind_core::epub::FileEntry;
 use rebind_core::xml::{XmlDoc, XmlElement, XmlNode};
 use rebind_core::{
-    ArchivePath, Book, EmitError, EmittedArchive, TargetFormat, Verified, write_epub_zip,
+    ArchivePath, Book, EmitError, EmittedArchive, KepubFontScale, TargetFormat, Verified,
+    write_epub_zip,
 };
 use std::collections::BTreeSet;
 
@@ -24,10 +25,11 @@ pub fn emit_kepub(book: &Book<Verified>) -> Result<EmittedArchive, EmitError> {
         .map(|s| s.path.clone())
         .collect();
 
+    let font_scale = verified.transformed.kepub_font_scale;
     for path in &spine_paths {
         if let Some(doc) = verified.transformed.docs.get(path) {
             let mut kepub_doc = doc.clone();
-            transform_doc_for_kepub(&mut kepub_doc);
+            transform_doc_for_kepub_with_scale(&mut kepub_doc, font_scale);
 
             let serialized = kepub_doc.to_xml_string();
             // Self-check strict XML validity of emitted KePub XHTML before packaging.
@@ -59,8 +61,13 @@ pub fn emit_kepub(book: &Book<Verified>) -> Result<EmittedArchive, EmitError> {
 }
 
 /// Apply Kobo `KePub` DOM structure (`<!DOCTYPE html>`, `kobostylehacks`,
-/// `#book-columns > #book-inner`, and `koboSpan` sentence spans).
+/// `#book-columns > #book-inner`, and `koboSpan` sentence spans) using native font scale.
 pub fn transform_doc_for_kepub(doc: &mut XmlDoc) {
+    transform_doc_for_kepub_with_scale(doc, KepubFontScale::Native);
+}
+
+/// Apply Kobo `KePub` DOM structure with an explicit [`KepubFontScale`] multiplier.
+pub fn transform_doc_for_kepub_with_scale(doc: &mut XmlDoc, font_scale: KepubFontScale) {
     // Always emit HTML5 doctype so Kobo's WebKit engine renders in Standards Mode
     // rather than Quirks Mode (which breaks font scaling and CSS inheritance).
     doc.doctype = Some("html".to_owned());
@@ -70,12 +77,16 @@ pub fn transform_doc_for_kepub(doc: &mut XmlDoc) {
             el.local_name().eq_ignore_ascii_case("style") && el.has_class("kobostylehacks")
         });
         if !has_style_hacks {
+            let mut css = String::from("div#book-inner { margin-top: 0; margin-bottom: 0; }");
+            if let Some(em) = font_scale.css_font_size_em() {
+                css.push_str(" body div#book-columns div#book-inner { font-size: ");
+                css.push_str(&em);
+                css.push_str("; }");
+            }
             let mut style = XmlElement::new("style");
             style.set_attr("type", "text/css");
             style.set_attr("class", "kobostylehacks");
-            style.children.push(XmlNode::Text(
-                "div#book-inner { margin-top: 0; margin-bottom: 0; }".to_owned(),
-            ));
+            style.children.push(XmlNode::Text(css));
             head.children.push(XmlNode::Text("\n  ".to_owned()));
             head.children.push(XmlNode::Element(style));
         }
@@ -286,6 +297,20 @@ mod tests {
             assert!(out.contains("class=\"koboSpan\""));
             assert!(out.contains("<a epub:type=\"noteref\" id=\"r1\" href=\"#n1\">[a]</a>"));
             assert!(out.contains("<aside epub:type=\"footnote\" id=\"n1\"><p><a href=\"#r1\">a.</a> Footnote body.</p></aside>"));
+            assert!(XmlDoc::parse("out.xhtml", &out).is_ok());
+        }
+    }
+
+    #[test]
+    fn kepub_match_epub_font_scale_injects_book_inner_em_rule() {
+        let src = r#"<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Ch1</title></head><body><p>Hello world.</p></body></html>"#;
+        let doc = XmlDoc::parse("ch1.xhtml", src).ok();
+        assert!(doc.is_some());
+        if let Some(mut doc) = doc {
+            transform_doc_for_kepub_with_scale(&mut doc, KepubFontScale::MatchEpub);
+            let out = doc.to_xml_string();
+            assert!(out.contains("body div#book-columns div#book-inner { font-size: 1.5em; }"));
             assert!(XmlDoc::parse("out.xhtml", &out).is_ok());
         }
     }

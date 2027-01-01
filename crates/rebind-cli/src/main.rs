@@ -4,7 +4,7 @@ use crate::watch_fsm::{FileJobEffect, FileJobEvent, FileJobState, transition};
 use clap::{Parser, Subcommand, ValueEnum};
 use rebind_core::{
     BackmatterAction, Book, DiagnosisReport, EmittedArchive, FixPolicy, FootnoteMode,
-    TapTargetStyle, TargetFormat,
+    KepubFontScale, TapTargetStyle, TargetFormat,
 };
 use rebind_web::{WebConfig, make_output_filename};
 use serde::Serialize;
@@ -42,6 +42,9 @@ enum Command {
         /// Target output format.
         #[arg(long, value_enum, default_value_t = CliTarget::Epub3)]
         target: CliTarget,
+        /// Kobo `KePub` font-size scaling (`native`, `match-epub` [=1.5x], or a multiplier like `1.4` / `140%`).
+        #[arg(long, value_parser = parse_kepub_font_scale, default_value = "native")]
+        kepub_font_scale: KepubFontScale,
         /// Footnote handling mode.
         #[arg(long, value_enum, default_value_t = CliFootnoteMode::PopupAppendix)]
         footnotes: CliFootnoteMode,
@@ -69,6 +72,9 @@ enum Command {
         out_dir: PathBuf,
         #[arg(long, value_enum, default_value_t = CliTarget::Epub3)]
         target: CliTarget,
+        /// Kobo `KePub` font-size scaling (`native`, `match-epub` [=1.5x], or a multiplier like `1.4` / `140%`).
+        #[arg(long, value_parser = parse_kepub_font_scale, default_value = "native")]
+        kepub_font_scale: KepubFontScale,
         /// Only repair footnotes & hygiene; never remove trailing backmatter automatically.
         #[arg(long)]
         conservative: bool,
@@ -85,6 +91,9 @@ enum Command {
         quarantine: Option<PathBuf>,
         #[arg(long, value_enum, default_value_t = CliTarget::Kepub)]
         target: CliTarget,
+        /// Kobo `KePub` font-size scaling (`native`, `match-epub` [=1.5x], or a multiplier like `1.4` / `140%`).
+        #[arg(long, value_parser = parse_kepub_font_scale, default_value = "native")]
+        kepub_font_scale: KepubFontScale,
         #[arg(long)]
         conservative: bool,
         #[arg(long, default_value_t = 1500)]
@@ -153,6 +162,55 @@ impl From<CliTapStyle> for TapTargetStyle {
     }
 }
 
+fn parse_kepub_font_scale(raw: &str) -> Result<KepubFontScale, String> {
+    let norm = raw.trim().to_ascii_lowercase();
+    match norm.as_str() {
+        "native" | "default" | "1" | "1.0" | "100" | "100%" => Ok(KepubFontScale::Native),
+        "match-epub" | "match_epub" | "epub" | "1.5" | "1.5x" | "150" | "150%" => {
+            Ok(KepubFontScale::MatchEpub)
+        }
+        other => {
+            let pct: u16 = if let Some(p) = other.strip_suffix('%') {
+                p.trim()
+                    .parse::<u16>()
+                    .map_err(|_| format!("invalid font scale percentage '{raw}'"))?
+            } else {
+                let stripped = other.strip_suffix('x').unwrap_or(other).trim();
+                if stripped.contains('.') {
+                    let mult = stripped
+                        .parse::<f64>()
+                        .map_err(|_| format!("invalid font scale multiplier '{raw}'"))?;
+                    if !mult.is_finite() || !(0.5..=2.5).contains(&mult) {
+                        return Err(format!(
+                            "font scale multiplier '{raw}' out of range (expected 0.5..=2.5)"
+                        ));
+                    }
+                    // Safe positive range [50, 250] fits cleanly in u16.
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let rounded = (mult * 100.0).round() as u16;
+                    rounded
+                } else {
+                    stripped
+                        .parse::<u16>()
+                        .map_err(|_| format!("invalid font scale '{raw}'"))?
+                }
+            };
+            if !(50..=250).contains(&pct) {
+                return Err(format!(
+                    "font scale '{raw}' out of range (expected 50%..=250% or 0.5..=2.5)"
+                ));
+            }
+            if pct == 100 {
+                Ok(KepubFontScale::Native)
+            } else if pct == 150 {
+                Ok(KepubFontScale::MatchEpub)
+            } else {
+                Ok(KepubFontScale::CustomPercent(pct))
+            }
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct FixJsonOutput {
     output_path: PathBuf,
@@ -187,6 +245,7 @@ async fn run(cli: Cli) -> Result<(), String> {
             input,
             output,
             target,
+            kepub_font_scale,
             footnotes,
             tap_style,
             keep_backmatter,
@@ -197,6 +256,7 @@ async fn run(cli: Cli) -> Result<(), String> {
             &input,
             output.as_deref(),
             target.into(),
+            kepub_font_scale,
             footnotes.into(),
             tap_style.into(),
             keep_backmatter,
@@ -208,13 +268,21 @@ async fn run(cli: Cli) -> Result<(), String> {
             input_dir,
             out_dir,
             target,
+            kepub_font_scale,
             conservative,
-        } => cmd_batch(&input_dir, &out_dir, target.into(), conservative),
+        } => cmd_batch(
+            &input_dir,
+            &out_dir,
+            target.into(),
+            kepub_font_scale,
+            conservative,
+        ),
         Command::Watch {
             inbox,
             outbox,
             quarantine,
             target,
+            kepub_font_scale,
             conservative,
             poll_ms,
         } => {
@@ -223,6 +291,7 @@ async fn run(cli: Cli) -> Result<(), String> {
                 &outbox,
                 quarantine.as_deref(),
                 target.into(),
+                kepub_font_scale,
                 conservative,
                 poll_ms,
             )
@@ -269,6 +338,7 @@ fn cmd_fix(
     input: &Path,
     output: Option<&Path>,
     target: TargetFormat,
+    kepub_font_scale: KepubFontScale,
     footnotes: FootnoteMode,
     tap_style: TapTargetStyle,
     keep_backmatter: bool,
@@ -292,6 +362,7 @@ fn cmd_fix(
         let mut p = FixPolicy::recommended_for(diagnosed.report(), target);
         p.footnote_mode = footnotes;
         p.tap_target_style = tap_style;
+        p.kepub_font_scale = kepub_font_scale;
         if keep_backmatter {
             p.backmatter_actions.clear();
         } else if move_backmatter_front {
@@ -358,6 +429,7 @@ fn cmd_batch(
     input_dir: &Path,
     out_dir: &Path,
     target: TargetFormat,
+    kepub_font_scale: KepubFontScale,
     conservative: bool,
 ) -> Result<(), String> {
     std::fs::create_dir_all(out_dir)
@@ -380,7 +452,7 @@ fn cmd_batch(
             .unwrap_or("book.epub");
         let out_path = out_dir.join(make_output_filename(file_name, target));
 
-        match rebind_file(&path, target, conservative) {
+        match rebind_file(&path, target, kepub_font_scale, conservative) {
             Ok(emitted) => {
                 write_atomic(&out_path, &emitted.bytes)?;
                 println!(
@@ -409,6 +481,7 @@ async fn cmd_watch(
     outbox: &Path,
     quarantine: Option<&Path>,
     target: TargetFormat,
+    kepub_font_scale: KepubFontScale,
     conservative: bool,
     poll_ms: u64,
 ) -> Result<(), String> {
@@ -465,6 +538,7 @@ async fn cmd_watch(
                             outbox,
                             &quarantine_dir,
                             target,
+                            kepub_font_scale,
                             conservative,
                         );
                         if next.is_terminal() {
@@ -486,6 +560,7 @@ fn drive_watch_job(
     outbox: &Path,
     quarantine_dir: &Path,
     target: TargetFormat,
+    kepub_font_scale: KepubFontScale,
     conservative: bool,
 ) -> FileJobState {
     let mut state = initial_state;
@@ -506,11 +581,12 @@ fn drive_watch_job(
                             Ok(parsed) => {
                                 let diagnosed = parsed.build_graph().diagnose();
                                 let report = diagnosed.report().clone();
-                                let policy = if conservative {
+                                let mut policy = if conservative {
                                     FixPolicy::conservative(target)
                                 } else {
                                     FixPolicy::recommended_for(&report, target)
                                 };
+                                policy.kepub_font_scale = kepub_font_scale;
                                 FileJobEvent::AnalysisSucceeded {
                                     policy: Box::new(policy),
                                 }
@@ -595,6 +671,7 @@ fn drive_watch_job(
 fn rebind_file(
     path: &Path,
     target: TargetFormat,
+    kepub_font_scale: KepubFontScale,
     conservative: bool,
 ) -> Result<EmittedArchive, String> {
     let bytes =
@@ -604,11 +681,12 @@ fn rebind_file(
         .map_err(|e| e.to_string())?
         .build_graph()
         .diagnose();
-    let policy = if conservative {
+    let mut policy = if conservative {
         FixPolicy::conservative(target)
     } else {
         FixPolicy::recommended_for(diagnosed.report(), target)
     };
+    policy.kepub_font_scale = kepub_font_scale;
     execute_rebind(diagnosed, &policy)
 }
 

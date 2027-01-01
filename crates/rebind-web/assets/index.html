@@ -318,6 +318,13 @@ function render(s) {
       : '<p class="muted">No trailing backmatter detected after the final content chapter.</p>';
 
     const stepsHtml = s.plan.steps_preview.map(st => `<li>${esc(st)}</li>`).join('');
+    const scaleKey = (() => {
+      const sc = p.kepub_font_scale;
+      if (!sc || sc === 'native') return 'native';
+      if (sc === 'match_epub') return 'match_epub';
+      if (typeof sc === 'object' && sc.custom_percent) return String(sc.custom_percent);
+      return 'native';
+    })();
 
     app.innerHTML = `
       <div class="card">
@@ -361,6 +368,14 @@ function render(s) {
               <option value="kepub" ${p.target_format === 'kepub' ? 'selected' : ''}>Kobo KePub (.kepub.epub)</option>
             </select>
           </label>
+          <label class="field">Kobo KePub Font Size
+            <select id="kepub-scale" ${p.target_format !== 'kepub' ? 'disabled' : ''}>
+              <option value="native" ${scaleKey === 'native' ? 'selected' : ''}>Native KePub (1.0&times; &mdash; matches Kobo Store)</option>
+              <option value="match_epub" ${scaleKey === 'match_epub' ? 'selected' : ''}>Match regular EPUB size (1.5&times; &mdash; no slider tweaking)</option>
+              <option value="130" ${scaleKey === '130' ? 'selected' : ''}>Slightly larger (1.3&times;)</option>
+              <option value="170" ${scaleKey === '170' ? 'selected' : ''}>Extra large (1.7&times;)</option>
+            </select>
+          </label>
         </div>
 
         <div class="row" style="margin:10px 0;">
@@ -382,6 +397,10 @@ function render(s) {
     const collectPolicy = () => {
       const bm = {};
       document.querySelectorAll('select[data-bm]').forEach(sel => { bm[sel.dataset.bm] = sel.value; });
+      const rawScale = document.getElementById('kepub-scale').value;
+      const kepub_font_scale = (rawScale === 'native' || rawScale === 'match_epub')
+        ? rawScale
+        : { custom_percent: Number(rawScale) };
       return {
         footnote_mode: document.getElementById('fn-mode').value,
         tap_target_style: document.getElementById('tap-style').value,
@@ -389,10 +408,11 @@ function render(s) {
         upgrade_to_epub3: document.getElementById('up-epub3').checked,
         fix_hygiene: document.getElementById('fix-hyg').checked,
         target_format: document.getElementById('target-fmt').value,
+        kepub_font_scale,
       };
     };
 
-    ['fn-mode', 'tap-style', 'target-fmt', 'up-epub3', 'fix-hyg'].forEach(id =>
+    ['fn-mode', 'tap-style', 'target-fmt', 'kepub-scale', 'up-epub3', 'fix-hyg'].forEach(id =>
       document.getElementById(id).addEventListener('change', () => updatePolicy(s.session_id, collectPolicy()))
     );
     document.querySelectorAll('select[data-bm]').forEach(sel =>

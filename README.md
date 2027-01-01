@@ -31,6 +31,7 @@ If you normally plug your e-reader in with a USB cable (or just prefer clicking 
    - **Output format:**
      - **Standard EPUB (`.epub`)** works on almost every e-reader and reading app (Kindle via Send to Kindle/Calibre, KOReader, PocketBook, Boox, Apple Books, etc.).
      - **Kobo KePub (`.kepub.epub`)** is best if you use stock **Kobo** software, since Kobo only turns on pop-up footnotes and native chapter stats for `.kepub.epub` files.
+   - **Kobo KePub font size:** Kobo's KePub engine natively renders text about 1.5× smaller than regular `.epub` files at the same slider setting. Pick **Match regular EPUB size (1.5×)** if you mix regular `.epub`s and `.kepub.epub`s so you don't have to keep sliding the font size back and forth.
 5. Click **Rebind & Verify Book**. Rebind applies your choices, checks that every chapter and internal link is intact, shows the before/after stats, and gives you a download button to copy the clean file straight onto your e-reader.
 
 > **Kobo Wi-Fi tip:** If you run `rebind serve --host 0.0.0.0 --port 8080` on your laptop or Raspberry Pi, you can open `http://<your-ip>:8080/kobo` in your Kobo's built-in browser and tap to download any book you just fixed straight over Wi-Fi.
@@ -51,6 +52,9 @@ rebind fix book.epub
 
 # Fix for Kobo (native pop-up footnotes + stats)
 rebind fix book.epub --target kepub
+
+# Fix for Kobo and scale text 1.5x to match regular EPUB font slider size
+rebind fix book.epub --target kepub --kepub-font-scale match-epub
 
 # Keep the index/backmatter, just move it to the front so the last chapter hits 100%
 rebind fix book.epub --move-backmatter-front
