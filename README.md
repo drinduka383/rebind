@@ -1,99 +1,121 @@
 # Rebind
 
-**Universal EPUB structural repair tool in Rust** — diagnoses and repairs e-reader breaking defects across **any e-reader**, with a first-class **Kobo `.kepub.epub`** output target, **CLI + Raspberry Pi watch daemon**, **embedded local Web UI** (plus a zero-JS `/kobo` wireless e-ink shelf), and a thin **KOReader `.koplugin`**.
+A small tool that fixes messy EPUB files so they actually read properly on your e-reader.
 
-## What Rebind Fixes
+Ever load an e-book and run into any of these?
 
-- **Exploded footnote files** (e.g. legacy Calibre conversions that split hundreds of footnotes into 1-sentence `.xhtml` files, adding hundreds of blank/bloat pages after the last chapter).
-- **Broken or non-popup footnotes** — repairs empty `<a id="..."></a>` targets, synthesizes missing return backlinks, upgrades to **EPUB 3 semantic pop-ups** (`epub:type="noteref"` + `<aside epub:type="footnote">`), and optionally polishes tiny un-underlined triggers (`[a]`) while leaving plain verse/line numbers untouched.
-- **Progress-ruining print indexes & trailing backmatter** — detects print-page Indexes and non-body backmatter sitting after the final chapter, letting you **Remove**, **Move to Front**, or **Keep** each section so the final content page is literally **100% Finished**.
-- **Container & layout hygiene** — upgrades EPUB 2 packages to EPUB 3.0 with `nav.xhtml` (retaining `toc.ncx` fallback), prunes dead stylesheet links & empty Calibre spacer divs, normalizes oversized fixed-pixel CSS dimensions, and guarantees 0 broken internal links via a mandatory pre-emit verification gate.
+- The book says **1,200+ pages** when it's really ~500, because every footnote got split into its own separate page.
+- You finish the very last chapter, and your e-reader still says **40% or 75%** instead of **Finished**, because of a huge paperback index or hundreds of endnote pages sitting at the back.
+- Tapping a footnote does nothing, jumps you to the back of the book instead of popping up, or is so tiny and un-underlined that tapping it just turns the page.
 
-## Architecture (Zero Implicit State Machines)
+Rebind scans an EPUB, tells you in plain English what's bloating or breaking it, lets you choose what to fix, and saves a clean copy. **Your original file is never modified.**
 
-All crates enforce `#![forbid(unsafe_code)]`, `clippy::pedantic`, and deny `unwrap_used`, `expect_used`, `panic`, `todo`, and `unimplemented`:
-
-| Crate / Component | Role |
-| :--- | :--- |
-| `crates/rebind-core` | Pure, zero-I/O **compile-time typestate pipeline**: `Book<RawArchive> -> Book<Parsed> -> Book<Indexed> -> Book<Diagnosed> -> Book<Planned> -> Book<Transformed> -> Book<Verified> -> EmittedArchive`. Illegal stage orderings fail at compile time, and unverified books cannot be emitted. |
-| `crates/rebind-kepub` | Pure DOM-aware Kobo `.kepub.epub` emitter (`#book-columns > #book-inner` + `koboSpan` sentence wrapping that preserves `noteref`/`aside` pop-up semantics). |
-| `crates/rebind-web` | Axum API + explicit `SessionState` FSM + embedded drag-and-drop SPA (explicit JS reducer) + zero-JS `/kobo` wireless download shelf for Kobo's built-in e-ink browser. |
-| `crates/rebind-cli` | Single static binary: `analyze`, `fix`, `batch`, `watch` (explicit `FileJobState` FSM with partial-upload stabilization, atomic commits & quarantine reports), and `serve`. |
-| `koreader/rebind.koplugin` | Thin KOReader Lua plugin backed by an explicit Lua FSM (`fsm.lua`), supporting offline static ARM binaries (Kobo/Kindle/PocketBook) or a LAN Pi server (Android/Wi-Fi), with mandatory `.orig.epub` backup and automatic rollback. |
+It works for **any e-reader or reading app** (Kindle, Kobo, PocketBook, Boox, KOReader, Apple Books, Foliate, Calibre, and more). If you read on a **Kobo**, it also has optional `.kepub.epub` export and a Wi-Fi download page built in.
 
 ---
 
-## Daily Workflows
+## Easiest Way to Use It: The Local Web UI
 
-### 1. Desktop + USB Cable (Local Web UI)
-```sh
-rebind serve --host 127.0.0.1 --port 8080
-```
-Open `http://127.0.0.1:8080`, drop an EPUB, review the diagnosis and per-section toggles, click **Rebind & Verify Book**, and save the `.epub` or `.kepub.epub` directly onto your plugged-in Kobo, Kindle, PocketBook, or Android e-reader.
+If you normally plug your e-reader in with a USB cable (or just prefer clicking over typing commands), use the built-in web interface. Nothing gets uploaded to the internet; it runs completely offline on your own computer.
 
-### 2. CLI (Single File or Folder Batch)
+1. Run:
+   ```sh
+   rebind serve
+   ```
+2. Open **http://127.0.0.1:8080** in your browser.
+3. **Drag and drop** an `.epub` file onto the page.
+4. **Look over what Rebind found.** You'll see the real page breakdown, where the last chapter actually ends, and simple dropdowns for what to do:
+   - **Footnotes:** Move them into pop-up footnotes inside each chapter *(recommended)*, combine them into one clean Notes page, remove them (plain verse/line numbers are never touched), or leave them alone.
+   - **Footnote links:** Add `[a]` brackets or underlines to clickable footnote markers so they're easy to tap on an e-ink screen.
+   - **Backmatter & Index:** For each extra section sitting after the final chapter (paperback Index, Bibliography, "Also By" ads, previews), pick **Remove**, **Move to Front** (keeps the content while letting the final chapter be the true last page so your reader marks the book *Finished*), or **Keep**.
+   - **Output format:**
+     - **Standard EPUB (`.epub`)** works on almost every e-reader and reading app (Kindle via Send to Kindle/Calibre, KOReader, PocketBook, Boox, Apple Books, etc.).
+     - **Kobo KePub (`.kepub.epub`)** is best if you use stock **Kobo** software, since Kobo only turns on pop-up footnotes and native chapter stats for `.kepub.epub` files.
+5. Click **Rebind & Verify Book**. Rebind applies your choices, checks that every chapter and internal link is intact, shows the before/after stats, and gives you a download button to copy the clean file straight onto your e-reader.
+
+> **Kobo Wi-Fi tip:** If you run `rebind serve --host 0.0.0.0 --port 8080` on your laptop or Raspberry Pi, you can open `http://<your-ip>:8080/kobo` in your Kobo's built-in browser and tap to download any book you just fixed straight over Wi-Fi.
+
+---
+
+## Other Ways to Use Rebind
+
+### Command Line (Single Books or Folders)
+Handy for cleaning a whole folder at once or plugging into your own scripts:
+
 ```sh
-# Diagnose without modifying anything
+# Inspect a book without changing anything
 rebind analyze book.epub
 
-# Universal EPUB 3 (KOReader, Apple Books, Kindle Send-to-Kindle, PocketBook)
+# Fix as a standard EPUB (works on any e-reader)
 rebind fix book.epub
 
-# Kobo native .kepub.epub (unlocks pop-up footnotes & native Kobo stats)
+# Fix for Kobo (native pop-up footnotes + stats)
 rebind fix book.epub --target kepub
 
-# Keep backmatter by moving Index/Bibliography ahead of main text (final chapter = 100%)
-rebind fix book.epub --target kepub --move-backmatter-front
+# Keep the index/backmatter, just move it to the front so the last chapter hits 100%
+rebind fix book.epub --move-backmatter-front
 
-# Batch a whole folder
-rebind batch ./messy_books --out-dir ./clean_books --target kepub
+# Clean an entire folder of EPUBs
+rebind batch ./messy_books --out-dir ./clean_books
 ```
 
-### 3. Raspberry Pi / Homelab (Watch Folder + Wireless Kobo Shelf)
+### Watch Folder (Great for a Raspberry Pi / Home Server)
+Drop any messy EPUB into an `inbox` folder and Rebind waits until the file finishes copying, cleans and verifies it, and writes the fixed book into `clean`:
+
 ```sh
-# Auto-clean any EPUB dropped into ./inbox (waits until upload finishes, writes atomically)
-rebind watch --inbox /srv/books/inbox --outbox /srv/books/clean --target kepub
-
-# Or host the Web UI + zero-JS Kobo browser download page on LAN:
-rebind serve --host 0.0.0.0 --port 8080 --default-target kepub
+rebind watch --inbox /srv/books/inbox --outbox /srv/books/clean --target epub3
 ```
-On your Kobo, open the built-in browser to `http://<raspberry-pi>:8080/kobo` to download any rebound `.kepub.epub` wirelessly over Wi-Fi.
+*(Use `--target kepub` if you want `.kepub.epub` output for Kobo.)* If a file is corrupted, Rebind writes an error report to `_quarantine` instead of getting stuck in a loop.
 
-### 4. On-Device inside KOReader (`koreader/rebind.koplugin`)
-1. Copy `koreader/rebind.koplugin` into `<koreader>/plugins/rebind.koplugin`.
-2. Choose either backend:
-   - **Offline mode (Kobo / Kindle / PocketBook):** place the ARMv7 static binary at `koreader/plugins/rebind.koplugin/bin/rebind` (`chmod +x`).
-   - **Pi / Server mode (also works on Android KOReader):** open **Tools → Rebind EPUB Repair → Configure Pi / Remote Server URL** and set `http://<pi-ip>:8080`.
-3. Open any EPUB → **Tools → Rebind EPUB Repair → Inspect & Fix Current EPUB** → adjust options → tap **Rebind & Reload**. The original file is always backed up to `.orig.epub` first.
+### Inside KOReader (Right on Your E-Reader)
+If you read with **KOReader** (on Kobo, Kindle, PocketBook, or Android), you can fix books right from the in-book menu:
+
+1. Copy `koreader/rebind.koplugin` into your device's `koreader/plugins/` folder.
+2. Pick a backend:
+   - **Offline (Kobo, Kindle, PocketBook):** put the ARMv7 `rebind` binary at `koreader/plugins/rebind.koplugin/bin/rebind` (`chmod +x`).
+   - **Over Wi-Fi (works on Android KOReader too):** open **Tools → Rebind EPUB Repair → Configure Pi / Remote Server URL** and point it at your `rebind serve` server (e.g. `http://raspberrypi.local:8080`).
+3. Open a messy EPUB → **Tools → Rebind EPUB Repair → Inspect & Fix Current EPUB** → adjust options → tap **Rebind & Reload**.
+
+Rebind always backs up the original to `.orig.epub` before replacing and reloading, and rolls back automatically if anything fails.
 
 ---
 
-## Building & Cross-Compiling
+## Building From Source
+
+Requires [Rust](https://rustup.rs/) (stable):
+
+```sh
+git clone https://github.com/drinduka383/rebind.git
+cd rebind
+cargo build --release -p rebind-cli
+```
+
+This builds a single standalone executable at `target/release/rebind` (`rebind.exe` on Windows) with no external runtimes or dependencies.
+
+---
+
+## For Developers
+
+Rebind is a pure-Rust Cargo workspace (zero C/OpenSSL dependencies, `#![forbid(unsafe_code)]`, strict `clippy::pedantic`, no `unwrap`/`expect`/`panic` in production code):
+
+- `crates/rebind-core`: pure, zero-I/O EPUB parser, link-graph indexer, diagnosers, DOM transforms, verification gate, and EPUB 3 emitter. Uses a compile-time typestate pipeline (`RawArchive` → `Parsed` → `Indexed` → `Diagnosed` → `Planned` → `Transformed` → `Verified` → `EmittedArchive`) so unverified books cannot be emitted.
+- `crates/rebind-kepub`: pure DOM-aware `.kepub.epub` emitter (`#book-columns`/`#book-inner` + `koboSpan` sentence wrapping that preserves `noteref`/`aside` pop-up markup).
+- `crates/rebind-web`: Axum API, embedded single-file SPA, and zero-JS `/kobo` shelf, driven by an explicit `SessionState` FSM and matching frontend reducer.
+- `crates/rebind-cli`: CLI wrapper and watch-folder daemon driven by an explicit `FileJobState` FSM.
+- `koreader/rebind.koplugin`: thin Lua plugin driven by an explicit Lua FSM (`fsm.lua`, testable standalone with `lua5.4 koreader/rebind.koplugin/test_fsm.lua`).
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo build --release -p rebind-cli
-```
 
-To also run the optional real-EPUB round-trip test against a local file:
-```sh
+# Optional test against any real local EPUB
 REBIND_REAL_EPUB_FIXTURE=/path/to/book.epub cargo test -p rebind-kepub
-```
 
-### Cross-Compiling Static Binaries for Raspberry Pi & Linux E-Readers
-All dependencies are pure Rust (zero C/OpenSSL dependencies):
-```sh
-# Raspberry Pi (64-bit)
-rustup target add aarch64-unknown-linux-musl
-cargo zigbuild --release -p rebind-cli --target aarch64-unknown-linux-musl
-
-# Raspberry Pi (32-bit), Kobo, modern Kindle, PocketBook
-rustup target add armv7-unknown-linux-musleabihf
-cargo zigbuild --release -p rebind-cli --target armv7-unknown-linux-musleabihf
+# Static musl builds for Raspberry Pi (64-bit) & Linux e-readers (ARMv7)
+./scripts/cross-build.sh
 ```
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
