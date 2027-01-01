@@ -58,8 +58,29 @@ pub fn emit_kepub(book: &Book<Verified>) -> Result<EmittedArchive, EmitError> {
     })
 }
 
-/// Apply Kobo `KePub` DOM structure (`#book-columns > #book-inner` + `koboSpan` sentence spans).
+/// Apply Kobo `KePub` DOM structure (`<!DOCTYPE html>`, `kobostylehacks`,
+/// `#book-columns > #book-inner`, and `koboSpan` sentence spans).
 pub fn transform_doc_for_kepub(doc: &mut XmlDoc) {
+    // Always emit HTML5 doctype so Kobo's WebKit engine renders in Standards Mode
+    // rather than Quirks Mode (which breaks font scaling and CSS inheritance).
+    doc.doctype = Some("html".to_owned());
+
+    if let Some(head) = doc.head_mut() {
+        let has_style_hacks = head.child_elements().any(|el| {
+            el.local_name().eq_ignore_ascii_case("style") && el.has_class("kobostylehacks")
+        });
+        if !has_style_hacks {
+            let mut style = XmlElement::new("style");
+            style.set_attr("type", "text/css");
+            style.set_attr("class", "kobostylehacks");
+            style.children.push(XmlNode::Text(
+                "div#book-inner { margin-top: 0; margin-bottom: 0; }".to_owned(),
+            ));
+            head.children.push(XmlNode::Text("\n  ".to_owned()));
+            head.children.push(XmlNode::Element(style));
+        }
+    }
+
     let Some(body) = doc.body_mut() else {
         return;
     };
@@ -257,6 +278,9 @@ mod tests {
         if let Some(mut doc) = doc {
             transform_doc_for_kepub(&mut doc);
             let out = doc.to_xml_string();
+            assert!(out.starts_with("<?xml "));
+            assert!(out.contains("<!DOCTYPE html>"));
+            assert!(out.contains("class=\"kobostylehacks\""));
             assert!(out.contains("id=\"book-columns\""));
             assert!(out.contains("id=\"book-inner\""));
             assert!(out.contains("class=\"koboSpan\""));

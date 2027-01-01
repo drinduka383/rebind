@@ -283,9 +283,16 @@ impl XmlDoc {
     pub fn to_xml_string(&self) -> String {
         let mut out = String::with_capacity(1024);
         if let Some(decl) = &self.xml_decl {
-            out.push_str("<?");
-            out.push_str(decl);
-            out.push_str("?>\n");
+            let trimmed = decl.trim();
+            if trimmed.starts_with("xml ") || trimmed == "xml" {
+                out.push_str("<?");
+                out.push_str(trimmed);
+                out.push_str("?>\n");
+            } else {
+                out.push_str("<?xml ");
+                out.push_str(trimmed);
+                out.push_str("?>\n");
+            }
         } else {
             out.push_str("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
         }
@@ -528,6 +535,19 @@ mod tests {
             assert!(xml.contains('\u{2014}'));
             // Must re-parse cleanly!
             assert!(XmlDoc::parse("roundtrip.xhtml", &xml).is_ok());
+            assert!(xml.starts_with("<?xml "));
         }
+    }
+
+    #[test]
+    fn xml_decl_always_emits_xml_prefix() {
+        let doc = XmlDoc {
+            xml_decl: Some("version=\"1.0\" encoding=\"utf-8\"".to_owned()),
+            doctype: Some("html".to_owned()),
+            root: XmlElement::new("html"),
+        };
+        let xml = doc.to_xml_string();
+        assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"));
+        assert!(!xml.contains("<?version="));
     }
 }

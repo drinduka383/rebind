@@ -2,7 +2,7 @@ use crate::epub::ParsedData;
 use crate::error::{VerificationCode, VerificationIssue, VerificationReport};
 use crate::graph::{BrokenLinkReason, build_book_graph, compute_metrics};
 use crate::transform::TransformedData;
-use crate::types::{BookMetrics, SpineIdx};
+use crate::types::{ArchivePath, BookMetrics, SpineIdx};
 use crate::xml::XmlDoc;
 use serde::{Deserialize, Serialize};
 
@@ -67,12 +67,19 @@ pub fn verify_transformed(
         }
     }
 
-    // Re-parse every XHTML/OPF/NCX file from its serialized bytes to prove strict XML validity.
+    // Re-parse every XHTML/OPF/NCX file from its serialized bytes to prove strict XML validity
+    // AND confirm valid `<?xml ...?>` declarations (never malformed `<?version=...?>`).
     let mut xml_documents_verified = 0usize;
-    for path in transformed.docs.keys() {
+    let mut check_xml_file = |path: &ArchivePath| {
         if let Some(entry) = transformed.files.get(path) {
             let xml_str = String::from_utf8_lossy(&entry.bytes);
-            if let Err(err) = XmlDoc::parse(path.as_str(), &xml_str) {
+            if !xml_str.trim_start().starts_with("<?xml ") {
+                issues.push(VerificationIssue {
+                    code: VerificationCode::InvalidXmlOutput,
+                    path: Some(path.clone()),
+                    detail: format!("'{path}' missing valid `<?xml ...?>` declaration"),
+                });
+            } else if let Err(err) = XmlDoc::parse(path.as_str(), &xml_str) {
                 issues.push(VerificationIssue {
                     code: VerificationCode::InvalidXmlOutput,
                     path: Some(path.clone()),
@@ -82,19 +89,14 @@ pub fn verify_transformed(
                 xml_documents_verified += 1;
             }
         }
-    }
+    };
 
-    if let Some(opf_entry) = transformed.files.get(&transformed.opf_path) {
-        let opf_str = String::from_utf8_lossy(&opf_entry.bytes);
-        if let Err(err) = XmlDoc::parse(transformed.opf_path.as_str(), &opf_str) {
-            issues.push(VerificationIssue {
-                code: VerificationCode::InvalidXmlOutput,
-                path: Some(transformed.opf_path.clone()),
-                detail: err.to_string(),
-            });
-        } else {
-            xml_documents_verified += 1;
-        }
+    for path in transformed.docs.keys() {
+        check_xml_file(path);
+    }
+    check_xml_file(&transformed.opf_path);
+    if let Some(ncx) = &transformed.ncx {
+        check_xml_file(&ncx.path);
     }
 
     let has_epub3_nav = transformed

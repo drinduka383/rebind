@@ -372,9 +372,9 @@ pub fn apply_plan(
             if plan.upgrade_to_epub3 {
                 doc.root.set_attr("xmlns", XHTML_NS);
                 doc.root.set_attr("xmlns:epub", EPUB_NS);
-                if doc.doctype.is_some() {
-                    doc.doctype = Some("html".to_owned());
-                }
+                // Always emit HTML5 doctype for EPUB 3 so WebKit readers (Kobo KePub, Apple Books)
+                // stay in Standards Mode rather than Quirks Mode (which breaks font scaling!).
+                doc.doctype = Some("html".to_owned());
             }
 
             if plan.fix_hygiene
@@ -438,7 +438,10 @@ pub fn apply_plan(
         let nav_path = if let Some(existing_nav) = &nav {
             existing_nav.path.clone()
         } else {
-            make_sibling_path(asset_dir.as_deref(), "rebind_nav.xhtml")?
+            // Place synthesized EPUB 3 nav right beside `content.opf` (same dir as `toc.ncx`)
+            // so readers with relative-path depth quirks (notably Kobo firmware) always resolve
+            // every TOC link identically to OPF/NCX paths.
+            make_sibling_path(opf_path.parent_dir(), "rebind_nav.xhtml")?
         };
 
         let nav_doc = build_epub3_nav_doc(
@@ -799,7 +802,7 @@ fn build_appendix_notes_doc(
     html.children.push(XmlNode::Element(body));
 
     XmlDoc {
-        xml_decl: Some("version=\"1.0\" encoding=\"utf-8\"".to_owned()),
+        xml_decl: None,
         doctype: Some("html".to_owned()),
         root: html,
     }
@@ -1053,9 +1056,17 @@ fn unwrap_dangling_links(
 fn normalize_fixed_pixel_css(css: &str) -> (String, usize) {
     let mut out = String::with_capacity(css.len());
     let mut count = 0usize;
+    let mut in_body_block = false;
     for line in css.lines() {
         let trimmed = line.trim();
         let lower = trimmed.to_ascii_lowercase();
+        if trimmed.contains('{') {
+            let selector = lower.split('{').next().unwrap_or("").trim();
+            in_body_block = !selector.is_empty()
+                && selector
+                    .split(',')
+                    .all(|s| matches!(s.trim(), "html" | "body" | ".calibre" | "body.calibre"));
+        }
         let semi = if trimmed.ends_with(';') { ";" } else { "" };
         if lower.starts_with("width:") && lower.contains("px") && is_large_px_decl(&lower) {
             out.push_str("    max-width: 100%");
@@ -1067,9 +1078,21 @@ fn normalize_fixed_pixel_css(css: &str) -> (String, usize) {
             out.push_str(semi);
             out.push('\n');
             count += 1;
+        } else if in_body_block
+            && ((lower.starts_with("font-family:") && !lower.contains("monospace"))
+                || lower.starts_with("font-size:")
+                || lower.starts_with("line-height:"))
+        {
+            // Drop root/body/`.calibre` font-family, font-size, and line-height locks so the
+            // e-reader's native font, font-size, and line-spacing sliders aren't overridden by
+            // `.calibre` CSS specificity (`0,1,0` > `body` `0,0,1`).
+            count += 1;
         } else {
             out.push_str(line);
             out.push('\n');
+        }
+        if trimmed.contains('}') {
+            in_body_block = false;
         }
     }
     (out, count)
@@ -1118,7 +1141,7 @@ fn build_rebind_css(tap_style: TapTargetStyle, fix_hygiene: bool) -> String {
     );
     if fix_hygiene {
         css.push_str(
-            "img, svg {\n\
+            "img {\n\
                max-width: 100%;\n\
                height: auto;\n\
              }\n",
@@ -1199,7 +1222,7 @@ fn build_epub3_nav_doc(
     html.children.push(XmlNode::Element(body));
 
     XmlDoc {
-        xml_decl: Some("version=\"1.0\" encoding=\"utf-8\"".to_owned()),
+        xml_decl: None,
         doctype: Some("html".to_owned()),
         root: html,
     }
@@ -1264,7 +1287,7 @@ fn build_ncx_doc(ncx: &NcxData) -> XmlDoc {
     root.children.push(XmlNode::Element(nav_map));
 
     XmlDoc {
-        xml_decl: Some("version=\"1.0\" encoding=\"utf-8\"".to_owned()),
+        xml_decl: None,
         doctype: None,
         root,
     }
@@ -1380,4 +1403,41 @@ fn build_opf_doc(opf_path: &ArchivePath, package: &PackageData) -> XmlDoc {
     }
 
     opf
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn css_normalizer_drops_body_and_calibre_font_locks_but_keeps_headings_and_mono() {
+        let input = "\
+.calibre {
+    display: block;
+    font-family: \"Charis\";
+    font-size: 1em;
+    line-height: 1.2;
+    margin: 0 5pt
+}
+.h1 {
+    font-size: 1.375em;
+    line-height: 1.2;
+}
+.calibre14 {
+    height: 612px;
+    width: 450px
+}
+body {
+    font-family: monospace;
+}
+";
+        let (out, count) = normalize_fixed_pixel_css(input);
+        assert_eq!(count, 5);
+        assert!(!out.contains("Charis"));
+        assert!(!out.contains("font-size: 1em;"));
+        assert!(out.contains("font-size: 1.375em;"));
+        assert!(out.contains("max-width: 100%"));
+        assert!(out.contains("height: auto"));
+        assert!(out.contains("font-family: monospace;"));
+    }
 }
