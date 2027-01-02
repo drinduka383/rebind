@@ -1,5 +1,8 @@
 -- Explicit, zero-I/O Finite State Machine for KOReader Rebind plugin.
 -- Pure transition function: fsm.transition(state, event) -> next_state, effects, err
+-- Supports BOTH reading modes explicitly:
+--   * "epub3" (KOReader / universal): in-place replace + reload, original archived in .rebind-backups/
+--   * "kepub" (Stock Kobo / Nickel): sibling .rebind.kepub.epub export, original archived in .rebind-backups/
 
 local M = {}
 
@@ -10,6 +13,7 @@ M.STATES = {
     SHOWING_CHECKLIST = "showing_checklist",
     APPLYING_FIX = "applying_fix",
     ATOMIC_SWAP_RELOAD = "atomic_swap_reload",
+    EXPORTING_KEPUB = "exporting_kepub",
     DONE = "done",
     ROLLBACK_BACKUP = "rollback_backup",
     FAILED = "failed",
@@ -42,6 +46,39 @@ local function copy_table(t)
         out[k] = v
     end
     return out
+end
+
+local function split_dir_and_name(path)
+    local dir, name = path:match("^(.*)/([^/]+)$")
+    if dir and name then
+        return dir, name
+    end
+    return ".", path
+end
+
+--- Hidden backup path inside `.rebind-backups/` so neither Stock Kobo nor KOReader
+--- indexes the backup as a duplicate library book.
+function M.hidden_backup_path(book_path)
+    local dir, name = split_dir_and_name(book_path)
+    if dir == "" then
+        return "/.rebind-backups/" .. name
+    end
+    return dir .. "/.rebind-backups/" .. name
+end
+
+--- Sibling `.rebind.kepub.epub` output path for Stock Kobo mode.
+function M.make_kepub_sibling_path(book_path)
+    local dir, name = split_dir_and_name(book_path)
+    local stem = name
+        :gsub("%.[Rr][Ee][Bb][Ii][Nn][Dd]%.[Kk][Ee][Pp][Uu][Bb]%.[Ee][Pp][Uu][Bb]$", "")
+        :gsub("%.[Kk][Ee][Pp][Uu][Bb]%.[Ee][Pp][Uu][Bb]$", "")
+        :gsub("%.[Rr][Ee][Bb][Ii][Nn][Dd]%.[Ee][Pp][Uu][Bb]$", "")
+        :gsub("%.[Ee][Pp][Uu][Bb]$", "")
+    local out_name = stem .. ".rebind.kepub.epub"
+    if dir == "" then
+        return "/" .. out_name
+    end
+    return dir .. "/" .. out_name
 end
 
 --- Pure exhaustive transition function.
@@ -136,18 +173,42 @@ function M.transition(state, event)
     end
 
     if s == M.STATES.APPLYING_FIX and e == M.EVENTS.FIX_OK then
+        local backup_path = M.hidden_backup_path(state.book_path)
+        local target_format = (state.policy and state.policy.target_format) or "epub3"
+
+        if target_format == "kepub" then
+            local output_path = M.make_kepub_sibling_path(state.book_path)
+            return {
+                kind = M.STATES.EXPORTING_KEPUB,
+                book_path = state.book_path,
+                output_path = output_path,
+                tmp_output_path = event.tmp_output_path,
+                backup_path = backup_path,
+                metrics = event.metrics,
+            }, {
+                {
+                    kind = "export_kepub_and_archive_original",
+                    book_path = state.book_path,
+                    output_path = output_path,
+                    tmp_output_path = event.tmp_output_path,
+                    backup_path = backup_path,
+                },
+            }, nil
+        end
+
         return {
             kind = M.STATES.ATOMIC_SWAP_RELOAD,
             book_path = state.book_path,
+            output_path = state.book_path,
             tmp_output_path = event.tmp_output_path,
-            backup_path = state.book_path .. ".orig.epub",
+            backup_path = backup_path,
             metrics = event.metrics,
         }, {
             {
                 kind = "atomic_swap_and_reload",
                 book_path = state.book_path,
                 tmp_output_path = event.tmp_output_path,
-                backup_path = state.book_path .. ".orig.epub",
+                backup_path = backup_path,
             },
         }, nil
     end
@@ -164,26 +225,55 @@ function M.transition(state, event)
     if s == M.STATES.ATOMIC_SWAP_RELOAD and e == M.EVENTS.SWAP_OK then
         return {
             kind = M.STATES.DONE,
+            output_mode = "in_place_reload",
             book_path = state.book_path,
+            output_path = state.output_path,
             backup_path = state.backup_path,
             metrics = state.metrics,
         }, {
-            { kind = "show_done", backup_path = state.backup_path, metrics = state.metrics },
+            {
+                kind = "show_done",
+                output_mode = "in_place_reload",
+                output_path = state.output_path,
+                backup_path = state.backup_path,
+                metrics = state.metrics,
+            },
         }, nil
     end
 
-    if s == M.STATES.ATOMIC_SWAP_RELOAD and e == M.EVENTS.SWAP_ERR then
+    if s == M.STATES.EXPORTING_KEPUB and e == M.EVENTS.SWAP_OK then
+        return {
+            kind = M.STATES.DONE,
+            output_mode = "export_kepub",
+            book_path = state.book_path,
+            output_path = state.output_path,
+            backup_path = state.backup_path,
+            metrics = state.metrics,
+        }, {
+            {
+                kind = "show_done",
+                output_mode = "export_kepub",
+                output_path = state.output_path,
+                backup_path = state.backup_path,
+                metrics = state.metrics,
+            },
+        }, nil
+    end
+
+    if (s == M.STATES.ATOMIC_SWAP_RELOAD or s == M.STATES.EXPORTING_KEPUB) and e == M.EVENTS.SWAP_ERR then
         return {
             kind = M.STATES.ROLLBACK_BACKUP,
             book_path = state.book_path,
+            output_path = state.output_path,
             backup_path = state.backup_path,
-            error = event.error or "Swap or reload failed.",
+            error = event.error or "Swap or export failed.",
         }, {
             {
                 kind = "rollback_backup",
                 book_path = state.book_path,
+                output_path = state.output_path,
                 backup_path = state.backup_path,
-                error = event.error or "Swap or reload failed.",
+                error = event.error or "Swap or export failed.",
             },
         }, nil
     end

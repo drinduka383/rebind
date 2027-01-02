@@ -1,0 +1,6 @@
+# Rebind helper for NickelMenu (Stock Kobo)
+# Copy this file to `.adds/nm/rebind` on your Kobo drive.
+# After exporting a `.rebind.kepub.epub` via Rebind in KOReader, exit to Kobo Home
+# and tap "Rescan Books (Rebind)" to import it immediately without rebooting or USB.
+
+menu_item :main :Rescan Books (Rebind) :nickel_misc :rescan_books_full

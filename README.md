@@ -71,16 +71,19 @@ rebind watch --inbox /srv/books/inbox --outbox /srv/books/clean --target epub3
 ```
 *(Use `--target kepub` if you want `.kepub.epub` output for Kobo.)* If a file is corrupted, Rebind writes an error report to `_quarantine` instead of getting stuck in a loop.
 
-### Inside KOReader (Right on Your E-Reader)
-If you read with **KOReader** (on Kobo, Kindle, PocketBook, or Android), you can fix books right from the in-book menu:
+### Inside KOReader (Right on Your E-Reader — Works for Both KOReader & Stock Kobo)
+If you have **KOReader** installed (on Kobo, Kindle, PocketBook, or Android), you can fix books right from the in-book menu — whether you read inside KOReader **or** switch back to stock Kobo:
 
 1. Copy `koreader/rebind.koplugin` into your device's `koreader/plugins/` folder.
 2. Pick a backend:
-   - **Offline (Kobo, Kindle, PocketBook):** put the ARMv7 `rebind` binary at `koreader/plugins/rebind.koplugin/bin/rebind` (`chmod +x`).
-   - **Over Wi-Fi (works on Android KOReader too):** open **Tools → Rebind EPUB Repair → Configure Pi / Remote Server URL** and point it at your `rebind serve` server (e.g. `http://raspberrypi.local:8080`).
-3. Open a messy EPUB → **Tools → Rebind EPUB Repair → Inspect & Fix Current EPUB** → adjust options → tap **Rebind & Reload**.
+   - **Fully offline (Kobo, Kindle, PocketBook):** put the ARMv7 `rebind` binary at `koreader/plugins/rebind.koplugin/bin/rebind` (`chmod +x`).
+   - **Over Wi-Fi / Tailscale (works on Android KOReader too):** open **Tools → Rebind EPUB Repair → Configure Pi / Remote Server URL** and point it at your `rebind serve` server (e.g. `http://raspberrypi.local:8080` or your Tailscale Funnel HTTPS URL).
+3. Open a messy EPUB → **Tools → Rebind EPUB Repair → Inspect & Fix Current EPUB** → pick your mode:
+   - **For KOReader (EPUB 3):** repairs the book in place and reloads immediately.
+   - **For Stock Kobo (KePub):** lets you pick your font scale (`1.0×`, `1.5×`, `1.7×`, `1.3×`), saves `<book>.rebind.kepub.epub`, and moves the original into a hidden `.rebind-backups/` folder so stock Kobo doesn't show duplicates.
+4. *(Stock Kobo tip)* Drop `koreader/nickelmenu/rebind` into `.adds/nm/rebind` on your Kobo to get a 1-tap **Rescan Books (Rebind)** button in NickelMenu — no reboot or USB cable needed to import newly rebound KePubs into stock Kobo.
 
-Rebind always backs up the original to `.orig.epub` before replacing and reloading, and rolls back automatically if anything fails.
+Rebind always archives the original into `.rebind-backups/` before replacing or exporting, and rolls back automatically if anything fails.
 
 ---
 
