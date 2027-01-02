@@ -12,7 +12,11 @@ local InputDialog = require("ui/widget/inputdialog")
 local JSON = require("json")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
-local lfs = require("libs/liblfs")
+local http = require("socket.http")
+local lfs = require("libs/libkoreader-lfs")
+local ltn12 = require("ltn12")
+local socket = require("socket")
+local socketutil = require("socketutil")
 local _ = require("gettext")
 
 local fsm = require("fsm")
@@ -66,6 +70,84 @@ end
 
 local function basename(path)
     return path:match("([^/]+)$") or path
+end
+
+local function read_all_bytes(path)
+    local f, err = io.open(path, "rb")
+    if not f then
+        return nil, err
+    end
+    local data = f:read("*a")
+    f:close()
+    return data, nil
+end
+
+local function http_post_raw(target_url, payload, content_type, out_file_path)
+    local resp_chunks = {}
+    local sink
+    local out_f
+    if out_file_path then
+        local f_err
+        out_f, f_err = io.open(out_file_path, "wb")
+        if not out_f then
+            return nil, nil, tostring(f_err)
+        end
+        sink = ltn12.sink.file(out_f)
+    else
+        sink = ltn12.sink.table(resp_chunks)
+    end
+
+    socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
+    local code, resp_headers, status = socket.skip(1, http.request({
+        url = target_url,
+        method = "POST",
+        source = ltn12.source.string(payload),
+        headers = {
+            ["Content-Type"] = content_type,
+            ["Content-Length"] = tostring(#payload),
+            ["Accept-Encoding"] = "identity",
+        },
+        sink = sink,
+    }))
+    socketutil:reset_timeout()
+
+    if resp_headers == nil then
+        if out_file_path then
+            os.remove(out_file_path)
+        end
+        return nil, nil, tostring(code or status or "network request failed")
+    end
+
+    local num_code = tonumber(code) or 0
+    if num_code < 200 or num_code >= 300 then
+        if out_file_path then
+            os.remove(out_file_path)
+        end
+        return num_code, nil, tostring(status or ("HTTP " .. tostring(code)))
+    end
+
+    if out_file_path then
+        return num_code, true, nil
+    end
+    return num_code, table.concat(resp_chunks), nil
+end
+
+local function build_multipart(boundary, filename, file_bytes, policy_json)
+    local parts = {
+        "--" .. boundary .. "\r\n",
+        'Content-Disposition: form-data; name="policy"\r\n\r\n',
+        policy_json,
+        "\r\n",
+        "--" .. boundary .. "\r\n",
+        string.format(
+            'Content-Disposition: form-data; name="file"; filename="%s"\r\n',
+            filename:gsub('["\r\n]', "_")
+        ),
+        "Content-Type: application/epub+zip\r\n\r\n",
+        file_bytes,
+        "\r\n--" .. boundary .. "--\r\n",
+    }
+    return table.concat(parts)
 end
 
 local function move_file(src, dst)
@@ -302,20 +384,26 @@ function RebindPlugin:executeEffect(eff)
                 pipe:close()
             end
         else
-            local cmd = string.format(
-                "curl -fsS -X POST --data-binary @%s %s 2>/dev/null",
-                self:shellQuote(eff.book_path),
-                self:shellQuote(eff.backend.target .. "/api/direct/analyze")
-            )
-            local pipe = io.popen(cmd, "r")
-            if pipe then
-                out_json = pipe:read("*a")
-                pipe:close()
+            local file_bytes, read_err = read_all_bytes(eff.book_path)
+            if not file_bytes then
+                err = _("Cannot read EPUB: ") .. tostring(read_err)
+            else
+                local _, body, req_err = http_post_raw(
+                    eff.backend.target .. "/api/direct/analyze",
+                    file_bytes,
+                    "application/epub+zip",
+                    nil
+                )
+                if body then
+                    out_json = body
+                else
+                    err = _("Server analyze failed: ") .. tostring(req_err)
+                end
             end
         end
 
         if not out_json or out_json == "" then
-            err = _("Failed to analyze EPUB with backend.")
+            err = err or _("Failed to analyze EPUB with backend.")
             self:dispatch({ kind = fsm.EVENTS.ANALYSIS_ERR, error = err })
             return
         end
@@ -506,6 +594,7 @@ function RebindPlugin:executeEffect(eff)
 
         local ok_exec = false
         local metrics = nil
+        local fix_err_detail = nil
 
         if eff.backend.mode == "local" then
             local cmd = string.format(
@@ -526,16 +615,28 @@ function RebindPlugin:executeEffect(eff)
                 end
             end
         else
-            local cmd = string.format(
-                "curl -fsS -X POST -F file=@%s -F policy=%s -o %s %s 2>/dev/null",
-                self:shellQuote(eff.book_path),
-                self:shellQuote(JSON.encode(eff.policy)),
-                self:shellQuote(tmp_out),
-                self:shellQuote(eff.backend.target .. "/api/direct/fix")
-            )
-            local res = os.execute(cmd)
-            if (res == 0 or res == true) and lfs.attributes(tmp_out) then
-                ok_exec = true
+            local file_bytes, read_err = read_all_bytes(eff.book_path)
+            if file_bytes then
+                local boundary = "RebindBoundary7MA4YWxkTrZu0gW"
+                local payload = build_multipart(
+                    boundary,
+                    basename(eff.book_path),
+                    file_bytes,
+                    JSON.encode(eff.policy)
+                )
+                local _, ok_dl, req_err = http_post_raw(
+                    eff.backend.target .. "/api/direct/fix",
+                    payload,
+                    "multipart/form-data; boundary=" .. boundary,
+                    tmp_out
+                )
+                if ok_dl and lfs.attributes(tmp_out) then
+                    ok_exec = true
+                else
+                    fix_err_detail = tostring(req_err)
+                end
+            else
+                fix_err_detail = tostring(read_err)
             end
         end
 
@@ -546,7 +647,11 @@ function RebindPlugin:executeEffect(eff)
                 metrics = metrics,
             })
         else
-            self:dispatch({ kind = fsm.EVENTS.FIX_ERR, error = _("Rebind backend failed to produce fixed EPUB.") })
+            local msg = _("Rebind backend failed to produce fixed EPUB.")
+            if fix_err_detail and fix_err_detail ~= "" then
+                msg = msg .. " (" .. fix_err_detail .. ")"
+            end
+            self:dispatch({ kind = fsm.EVENTS.FIX_ERR, error = msg })
         end
         return
     end
