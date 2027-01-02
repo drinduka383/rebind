@@ -3,11 +3,7 @@
 # on your Kobo drive (requires the ARMv7 `rebind` binary at
 # `.adds/koreader/plugins/rebind.koplugin/bin/rebind`).
 
-# 1-tap offline repair of whichever EPUB you currently have open (or last opened)
-menu_item :reader :Rebind This Book :cmd_output :9500 :/bin/sh /mnt/onboard/.adds/nm/scripts/rebind_current.sh
-    chain_success :nickel_misc :rescan_books_full
-
+# 1-tap offline repair of the last opened EPUB (shows before/after popup; tap Rescan Books after OK)
 menu_item :main :Rebind Last Book :cmd_output :9500 :/bin/sh /mnt/onboard/.adds/nm/scripts/rebind_current.sh
-    chain_success :nickel_misc :rescan_books_full
-
-menu_item :main :Rescan Books (Rebind) :nickel_misc :rescan_books_full
+menu_item :main :Rescan Books :nickel_misc :rescan_books_full
+menu_item :reader :Rebind This Book :cmd_output :9500 :/bin/sh /mnt/onboard/.adds/nm/scripts/rebind_current.sh

@@ -1,20 +1,13 @@
 #!/bin/sh
 # 1-tap Stock Kobo (NickelMenu) script: rebinds the most recently opened EPUB
 # into a verified 1.7x Kobo KePub using the local offline ARMv7 `rebind` binary,
-# archives the original into hidden `.rebind-backups/`, and sets a flag so
-# NickelMenu only chains `rescan_books_full` when a book was actually converted.
-#
-# NOTE: NickelMenu hides stdout if a `cmd_output` script exits non-zero, so this
-# script always exits 0 after printing a human-readable message and signals
-# rescan eligibility via `/tmp/rebind-rescan`.
+# archives the original into hidden `.rebind-backups/`, and displays a clear
+# before/after popup dialog (never wiped out by an immediate auto-exit).
 
 CONF="/mnt/onboard/.kobo/Kobo/Kobo eReader.conf"
 REBIND_SRC="/mnt/onboard/.adds/koreader/plugins/rebind.koplugin/bin/rebind"
 REBIND_BIN="$REBIND_SRC"
 FONT_SCALE="${REBIND_FONT_SCALE:-1.7}"
-RESCAN_FLAG="/tmp/rebind-rescan"
-
-rm -f "$RESCAN_FLAG"
 
 if [ ! -f "$REBIND_SRC" ]; then
     echo "Rebind binary not found at:"
@@ -22,9 +15,11 @@ if [ ! -f "$REBIND_SRC" ]; then
     exit 0
 fi
 
-# Ensure executable even if FAT32 mount lacks +x bits.
+# Cache executable copy in /tmp once per boot if FAT32 mount lacks +x.
 if [ ! -x "$REBIND_BIN" ]; then
-    cp "$REBIND_SRC" /tmp/rebind 2>/dev/null && chmod +x /tmp/rebind 2>/dev/null
+    if [ ! -x /tmp/rebind ]; then
+        cp "$REBIND_SRC" /tmp/rebind 2>/dev/null && chmod +x /tmp/rebind 2>/dev/null
+    fi
     REBIND_BIN="/tmp/rebind"
 fi
 
@@ -43,8 +38,9 @@ if [ -z "$BOOK" ] || [ ! -f "$BOOK" ]; then
     else
         echo "No recently opened sideloaded EPUB found."
         echo ""
-        echo "Open an .epub book first, then tap"
-        echo "Rebind This Book."
+        echo "Open a plain .epub, exit back to Home"
+        echo "once so Kobo saves it, then tap"
+        echo "Rebind Last Book."
         exit 0
     fi
 fi
@@ -55,8 +51,12 @@ LOWER=$(printf '%s' "$BASE" | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopq
 
 case "$LOWER" in
     *.rebind.kepub.epub)
-        echo "Already rebound!"
+        echo "Last saved book is already rebound:"
         echo "$BASE"
+        echo ""
+        echo "Tip: if you just opened a new .epub,"
+        echo "exit back to Home once so Kobo saves"
+        echo "it, then tap Rebind Last Book."
         exit 0
         ;;
     *.kepub.epub)
@@ -66,7 +66,7 @@ case "$LOWER" in
         STEM=$(printf '%s' "$BASE" | sed 's/\.[Ee][Pp][Uu][Bb]$//')
         ;;
     *)
-        echo "Not an EPUB file:"
+        echo "Last saved book is not an EPUB:"
         echo "$BASE"
         echo ""
         echo "Rebind only repairs .epub files."
@@ -84,7 +84,7 @@ rm -f "$TMP_OUT"
 SUMMARY=$("$REBIND_BIN" fix "$BOOK" --target kepub --kepub-font-scale "$FONT_SCALE" -o "$TMP_OUT" 2>&1)
 RC=$?
 
-# Fallback: if running directly from FAT32 failed with 126 (permission/noexec), copy to /tmp and retry.
+# Fallback: if running directly from FAT32 failed with 126, cache in /tmp and retry.
 if [ "$RC" -eq 126 ] && [ "$REBIND_BIN" != "/tmp/rebind" ]; then
     cp "$REBIND_SRC" /tmp/rebind 2>/dev/null && chmod +x /tmp/rebind 2>/dev/null
     REBIND_BIN="/tmp/rebind"
@@ -121,8 +121,6 @@ else
     fi
 fi
 
-touch "$RESCAN_FLAG"
-
 STATS=$(printf '%s\n' "$SUMMARY" | grep -E 'Spine files|Est\. pages|Body ends at|Footnotes' | sed 's/^  //')
 echo "Rebound cleanly!"
 echo "$OUT_NAME"
@@ -134,8 +132,8 @@ fi
 if [ "$ARCHIVED" -eq 1 ]; then
     echo "Original archived in .rebind-backups/."
 else
-    echo "Saved alongside original (close book if"
-    echo "you want to remove the old .epub)."
+    echo "Saved alongside original."
 fi
-echo "Rescanning Kobo library..."
+echo ""
+echo "Tap OK, then tap Rescan Books to load it!"
 exit 0
