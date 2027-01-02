@@ -472,19 +472,29 @@ fn is_print_style_index(profile: &SpineProfile) -> bool {
     .into_iter()
     .flatten()
     .any(|s| {
-        let l = s.trim().to_ascii_lowercase();
+        let l = s
+            .trim()
+            .trim_end_matches(['.', ':', ';'])
+            .to_ascii_lowercase();
         l == "index"
             || l == "general index"
             || l == "subject index"
             || l == "name index"
             || l.starts_with("index of ")
     });
-    if heading_is_index && profile.outgoing_links >= 20 {
+    if heading_is_index
+        && profile.outgoing_links >= 20
+        && profile.page_ref_links.saturating_mul(160) >= profile.char_count
+    {
         return true;
     }
+    // Without an explicit "Index" heading, require BOTH high numeric-link share (>=60%)
+    // AND high link density (>= ~1 page-ref link per 80 chars, i.e. ~13+ links per 100 words)
+    // so normal prose chapters with 50-100 numbered footnote links are never misclassified.
     if profile.outgoing_links >= 50 {
         let ratio = (profile.page_ref_links.saturating_mul(100)) / profile.outgoing_links;
-        if ratio >= 60 {
+        let dense_links = profile.page_ref_links.saturating_mul(80) >= profile.char_count;
+        if ratio >= 60 && dense_links {
             return true;
         }
     }
@@ -703,7 +713,10 @@ fn classify_backmatter(
 fn classify_heading_as_backmatter(
     raw: &str,
 ) -> Option<(BackmatterRole, Confidence, BackmatterRecommendation)> {
-    let l = raw.trim().to_ascii_lowercase();
+    let l = raw
+        .trim()
+        .trim_end_matches(['.', ':', ';'])
+        .to_ascii_lowercase();
     if l.is_empty() {
         return None;
     }
@@ -724,9 +737,21 @@ fn classify_heading_as_backmatter(
             BackmatterRecommendation::Keep,
         ));
     }
-    if l.contains("also by") || l.contains("other books by") || l.contains("discover more") {
+    if l.contains("also by")
+        || l.contains("other books by")
+        || l.contains("discover more")
+        || l.contains("general catalogue")
+        || l.contains("catalogue of books")
+    {
         return Some((
             BackmatterRole::AlsoBy,
+            Confidence::High,
+            BackmatterRecommendation::Remove,
+        ));
+    }
+    if l.contains("project gutenberg") && l.contains("license") {
+        return Some((
+            BackmatterRole::Colophon,
             Confidence::High,
             BackmatterRecommendation::Remove,
         ));
@@ -949,4 +974,77 @@ fn is_same_doc_footnote_link(edge: &LinkEdge, graph: &BookGraph) -> bool {
             || f_lower.starts_with("note")
             || f_lower.starts_with("endnote")
             || f_lower.starts_with("ftn"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::{FootnoteMarkupHint, SpineLinearity};
+    use crate::types::ResourceId;
+
+    #[test]
+    fn prose_chapter_with_many_numeric_footnotes_is_not_flagged_as_index() {
+        let Ok(path) = ArchivePath::parse("OEBPS/ch2.xhtml") else {
+            return;
+        };
+        let chapter = SpineProfile {
+            spine_idx: SpineIdx(7),
+            idref: ResourceId("ch2".to_owned()),
+            path,
+            linearity: SpineLinearity::Linear,
+            raw_bytes: 72_000,
+            compressed_bytes: 28_000,
+            char_count: 68_000,
+            word_count: 11_786,
+            ade_pages: 28,
+            screen_pages: 37,
+            toc_label: Some("II. On Magnitude.".to_owned()),
+            first_heading: Some("CHAPTER II. ON MAGNITUDE".to_owned()),
+            text_preview: "CHAPTER II. ON MAGNITUDE".to_owned(),
+            outgoing_links: 56,
+            page_ref_links: 56,
+            image_count: 4,
+            has_calibre_pb: false,
+            footnote_markup: FootnoteMarkupHint::None,
+            document_kind: DocumentKindHint::ContentOrOther,
+        };
+        assert!(!is_print_style_index(&chapter));
+    }
+
+    #[test]
+    fn dense_index_with_trailing_period_is_detected() {
+        let Ok(path) = ArchivePath::parse("OEBPS/index.xhtml") else {
+            return;
+        };
+        let index = SpineProfile {
+            spine_idx: SpineIdx(53),
+            idref: ResourceId("idx".to_owned()),
+            path,
+            linearity: SpineLinearity::Linear,
+            raw_bytes: 190_000,
+            compressed_bytes: 38_000,
+            char_count: 42_000,
+            word_count: 6_946,
+            ade_pages: 37,
+            screen_pages: 19,
+            toc_label: Some("Index.".to_owned()),
+            first_heading: Some("INDEX.".to_owned()),
+            text_preview: "INDEX.".to_owned(),
+            outgoing_links: 2_686,
+            page_ref_links: 2_686,
+            image_count: 0,
+            has_calibre_pb: false,
+            footnote_markup: FootnoteMarkupHint::None,
+            document_kind: DocumentKindHint::ContentOrOther,
+        };
+        assert!(is_print_style_index(&index));
+        assert_eq!(
+            classify_heading_as_backmatter("THE FULL PROJECT GUTENBERG™ LICENSE"),
+            Some((
+                BackmatterRole::Colophon,
+                Confidence::High,
+                BackmatterRecommendation::Remove
+            ))
+        );
+    }
 }
