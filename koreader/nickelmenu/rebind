@@ -1,6 +1,13 @@
 # Rebind helper for NickelMenu (Stock Kobo)
-# Copy this file to `.adds/nm/rebind` on your Kobo drive.
-# After exporting a `.rebind.kepub.epub` via Rebind in KOReader, exit to Kobo Home
-# and tap "Rescan Books (Rebind)" to import it immediately without rebooting or USB.
+# Copy this file to `.adds/nm/rebind` and `rebind_current.sh` to `.adds/nm/scripts/rebind_current.sh`
+# on your Kobo drive (requires the ARMv7 `rebind` binary at
+# `.adds/koreader/plugins/rebind.koplugin/bin/rebind`).
+
+# 1-tap offline repair of whichever EPUB you currently have open (or last opened)
+menu_item :reader :Rebind This Book :cmd_output :9500 :/bin/sh /mnt/onboard/.adds/nm/scripts/rebind_current.sh
+    chain_success :nickel_misc :rescan_books_full
+
+menu_item :main :Rebind Last Book :cmd_output :9500 :/bin/sh /mnt/onboard/.adds/nm/scripts/rebind_current.sh
+    chain_success :nickel_misc :rescan_books_full
 
 menu_item :main :Rescan Books (Rebind) :nickel_misc :rescan_books_full
