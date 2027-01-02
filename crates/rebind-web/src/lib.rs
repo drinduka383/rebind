@@ -186,7 +186,7 @@ async fn serve_kobo_shelf(State(state): State<SharedState>) -> Result<Html<Strin
             let kb = emitted.bytes.len() / 1024;
             let _ = write!(
                 items_html,
-                "<li class=\"book\"><a href=\"/api/sessions/{id}/download\"><strong>{title}</strong><br/><span class=\"meta\">{fname} &middot; {kb} KB &middot; {} &rarr; {} pages ({}% body end)</span></a></li>",
+                "<li class=\"book\"><a href=\"api/sessions/{id}/download\"><strong>{title}</strong><br/><span class=\"meta\">{fname} &middot; {kb} KB &middot; {} &rarr; {} pages ({}% body end)</span></a></li>",
                 emitted.before_metrics.estimated_ade_pages,
                 emitted.after_metrics.estimated_ade_pages,
                 emitted.after_metrics.body_end_percent
@@ -223,7 +223,7 @@ async fn serve_kobo_shelf(State(state): State<SharedState>) -> Result<Html<Strin
 <body>
   <h1>Rebind &mdash; Ready for Kobo</h1>
   {items_html}
-  <p><a class="refresh" href="/kobo">Refresh Shelf</a></p>
+  <p><a class="refresh" href="kobo">Refresh Shelf</a></p>
 </body>
 </html>"#
     );

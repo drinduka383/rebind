@@ -139,7 +139,7 @@
       <h1>Rebind</h1>
       <p>Universal EPUB structural repair &mdash; pop-up footnotes, page-count sanity &amp; clean 100% completion</p>
     </div>
-    <a class="pill" href="/kobo">Kobo Wireless Shelf (/kobo)</a>
+    <a class="pill" href="kobo">Kobo Wireless Shelf (/kobo)</a>
   </header>
   <main id="app"></main>
 </div>
@@ -188,7 +188,7 @@ async function uploadFile(file) {
   form.append('file', file);
   form.append('target', target);
   try {
-    const res = await fetch('/api/sessions', { method: 'POST', body: form });
+    const res = await fetch('api/sessions', { method: 'POST', body: form });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Upload failed');
     dispatch({ type: 'SNAPSHOT_RECEIVED', snapshot: data });
@@ -199,7 +199,7 @@ async function uploadFile(file) {
 
 async function updatePolicy(sessionId, policy) {
   try {
-    const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/policy`, {
+    const res = await fetch(`api/sessions/${encodeURIComponent(sessionId)}/policy`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(policy),
@@ -215,7 +215,7 @@ async function updatePolicy(sessionId, policy) {
 async function confirmFix(sessionId) {
   dispatch({ type: 'CONFIRM_FIX_STARTED' });
   try {
-    const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/fix`, { method: 'POST' });
+    const res = await fetch(`api/sessions/${encodeURIComponent(sessionId)}/fix`, { method: 'POST' });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Fix failed');
     dispatch({ type: 'SNAPSHOT_RECEIVED', snapshot: data });
@@ -226,7 +226,7 @@ async function confirmFix(sessionId) {
 
 async function editPlan(sessionId) {
   try {
-    const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/edit`, { method: 'POST' });
+    const res = await fetch(`api/sessions/${encodeURIComponent(sessionId)}/edit`, { method: 'POST' });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Edit transition failed');
     dispatch({ type: 'SNAPSHOT_RECEIVED', snapshot: data });
@@ -437,7 +437,7 @@ function render(s) {
           <div class="stat"><div class="k">Footnotes Fixed</div><div class="v">${s.summary.footnotes_upgraded}</div></div>
         </div>
         <div class="row" style="margin-top:16px;">
-          <a class="btn ok" href="/api/sessions/${encodeURIComponent(s.session_id)}/download">Download ${esc(s.output_filename)}</a>
+          <a class="btn ok" href="api/sessions/${encodeURIComponent(s.session_id)}/download">Download ${esc(s.output_filename)}</a>
           <button class="btn" id="edit-btn" type="button">Adjust Plan</button>
           <button class="btn" id="reset-btn" type="button">Rebind Another Book</button>
         </div>
